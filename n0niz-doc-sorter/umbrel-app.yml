@@ -1,22 +1,22 @@
 manifestVersion: 1
 id: n0niz-doc-sorter
 name: Doc Sorter
-tagline: AI suggestions for your Paperless documents – you confirm
+tagline: Your Windows documents – sorted, searchable, no copies
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-doc-sorter/icon.svg
 category: files
-version: "1.12.0"
+version: "2.0.0"
 port: 4951
 description: >-
-  Sorts your Paperless-ngx documents with a local AI model from the Ollama app.
-  New documents land in a review queue: for each one you get a suggested title,
-  tags, correspondent, document type and date, tick what fits, change the rest
-  and apply it to Paperless. Can also sort automatically, re-read bad scans with
-  a vision model, and every change can be undone. A setup page connects
-  Paperless and Ollama, downloads a model and creates the Paperless workflow
-  for you. Nothing leaves your Umbrel.
+  Doc Sorter reads a shared folder on your Windows PC, recognises the text (also
+  in scans and photos) and sorts every document into a category (invoice,
+  contract, notice, payslip, receipt …) and tags (home, car, taxes, work …). It
+  finds amounts and deadlines and shows what needs your attention. Search finds
+  any word inside your documents. Your files stay on the PC – Doc Sorter only
+  reads them and keeps a small index with the text and preview images, nothing
+  is copied or changed. Sorting works instantly with built-in rules; with a
+  model from the Ollama app it gets smarter titles and summaries. Your own
+  changes always win.
 
-
-  The sorting engine is paperless-gpt by icereed (MIT license).
 developer: n0niz
 website: https://github.com/n0niz/umbrel-apps
 submitter: n0niz
@@ -25,15 +25,13 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  New: Windows folder sync (Setup → 4 · Windows folder). Doc Sorter checks a
-  shared folder on your PC and copies new files into Paperless, where they get
-  sorted; your Windows sub-folders become Doc Sorter folders. An edited file
-  becomes a new version of the same document, renamed or moved files keep
-  their document, and files deleted on Windows stay in Paperless as a backup
-  (tag "windows-entfernt"). The Windows folder is only read, never changed.
-dependencies:
-  - paperless
-  - ollama
-path: "/library"
+  Rebuilt from scratch: Doc Sorter no longer needs Paperless. It reads your
+  shared Windows folder directly, recognises the text, sorts everything into
+  categories and tags, and shows it in one simple page with search, "needs
+  attention" and a document view. No copies – files stay on your PC. Your
+  Windows folder settings carry over. Paperless itself is not touched: your
+  documents there stay until you remove that app yourself.
+dependencies: []
+path: ""
 defaultUsername: ""
 defaultPassword: ""

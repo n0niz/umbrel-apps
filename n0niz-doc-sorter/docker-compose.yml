@@ -8,8 +8,8 @@ services:
       APP_PORT: 8080
       PROXY_AUTH_ADD: "true"
 
-  # setup page + gateway (the sorter itself has no login, so it is only reachable through this
-  # service, behind the Umbrel login)
+  # Doc Sorter: reads the shared Windows folder, keeps an index (text, sorting, small previews) in
+  # /data – no copies of the files. Only reachable through the app proxy, behind the Umbrel login.
   web:
     image: python:3.12-alpine
     restart: on-failure
@@ -18,6 +18,8 @@ services:
       - sh
       - -c
       - |
+        # text recognition + PDF tools (installed once per container)
+        command -v tesseract >/dev/null && command -v pdftotext >/dev/null || apk add --no-cache poppler-utils tesseract-ocr tesseract-ocr-data-deu tesseract-ocr-data-eng imagemagick >/dev/null || echo "could not install OCR tools – will retry on next start"
         python - <<'PY' || true
         import io, os, tarfile, urllib.request
         V, APP, DST = os.environ["APP_VERSION"], os.environ["APP_DIR"], "/app"
@@ -52,42 +54,11 @@ services:
         exec python -u /app/server.py
     environment:
       DATA_DIR: /data
-      APP_VERSION: "1.12.0"
+      APP_VERSION: "2.0.0"
       APP_DIR: n0niz-doc-sorter
       APP_TAG: doc-sorter-v
       TZ: Europe/Berlin
-      PAPERLESS_URL: http://paperless_webserver_1:8000
-      PAPERLESS_PUBLIC_PORT: "2349"
       OLLAMA_URL: http://ollama_ollama_1:11434
-      ENGINE_HOST: n0niz-doc-sorter_engine_1
-      ENGINE_PORT: "8080"
     volumes:
       - ${APP_DATA_DIR}/app:/app
       - ${APP_DATA_DIR}/data:/data
-
-  # the sorting engine (icereed/paperless-gpt, MIT). It waits until the setup page has written
-  # its settings and restarts by itself whenever they change.
-  engine:
-    image: icereed/paperless-gpt:v0.31.0
-    restart: on-failure
-    init: true
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        while [ ! -s /cfg/engine.env ]; do echo "waiting for the setup page"; sleep 5; done
-        while true; do
-          M=$$(stat -c %Y /cfg/engine.env)
-          (set -a; . /cfg/engine.env; set +a; exec /app/entrypoint.sh) &
-          P=$$!
-          while kill -0 $$P 2>/dev/null && [ "$$(stat -c %Y /cfg/engine.env 2>/dev/null)" = "$$M" ]; do sleep 3; done
-          kill $$P 2>/dev/null; wait $$P
-          echo "settings changed or engine stopped - restarting"; sleep 3
-        done
-    environment:
-      TZ: Europe/Berlin
-    volumes:
-      - ${APP_DATA_DIR}/data/cfg:/cfg:ro
-      - ${APP_DATA_DIR}/engine/prompts:/app/prompts
-      - ${APP_DATA_DIR}/engine/db:/app/db
-      - ${APP_DATA_DIR}/engine/config:/app/config

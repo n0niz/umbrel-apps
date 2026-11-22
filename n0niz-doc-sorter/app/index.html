@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doc Sorter</title>
+<link rel="stylesheet" href="theme.css?v=__APP_VERSION__">
+</head>
+<body>
+<header>
+  <button class="ibtn" id="menuBtn" aria-label="Filters">☰</button>
+  <div class="logo"><i aria-hidden="true">🗂</i><b>Doc Sorter</b></div>
+  <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search everything – words in the text, sender, amount…" aria-label="Search documents" autocomplete="off"></div>
+  <button class="pill" id="pill" title="Status – click for settings"><span class="dot">•</span><span class="txt">…</span></button>
+  <button class="ibtn" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
+</header>
+<div class="wrap">
+  <aside id="side" aria-label="Filters"></aside>
+  <main id="main"></main>
+</div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const KIND = { payment: "pay by", debit: "debit on", objection: "objection by", contract: "contract ends", deadline: "deadline", appointment: "appointment", cancel: "cancel by" };
+let DOCS = [], CATS = [], TAGLIST = [], ST = {}, HITS = null, Q = "";
+let F = (() => { try { return JSON.parse(localStorage.getItem("ds.filter")) || { view: "all" }; } catch (e) { return { view: "all" }; } })();
+let SORT = localStorage.getItem("ds.sort") || "new", MODE = localStorage.getItem("ds.mode") || "grid", LIMIT = 240, SIG = "";
+const byId = new Map();
+
+async function api(url, body, method) {
+  const r = await fetch(url, body === undefined ? {} : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+}
+function toast(t, ms = 2200) {
+  document.querySelectorAll(".toast").forEach((x) => x.remove());
+  const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el);
+  setTimeout(() => el.remove(), ms);
+}
+const today = () => new Date(new Date().toDateString());
+const days = (iso) => Math.round((new Date(iso + "T00:00:00") - today()) / 864e5);
+const fmtD = (iso) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
+const money = (a) => a ? (a.k === "refund" ? "↩ " : "") + new Intl.NumberFormat("de-DE", { style: "currency", currency: a.c || "EUR" }).format(a.v) + (a.p === "month" ? " / month" : a.p === "year" ? " / year" : "") : "";
+const relD = (iso) => { const n = days(iso); return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `in ${n} days` : `${-n} days ago`; };
+const dueCls = (iso) => { const n = days(iso); return n < 0 ? "over" : n <= 14 ? "soon" : ""; };
+const icon = (cat) => (CATS.find((c) => c.name === cat) || {}).icon || "📄";
+const thumb = (d) => `thumb/${d.id}?v=${d.mtime}`;
+const year = (d) => (d.date || "").slice(0, 4);
+
+// ---------------------------------------------------------------- data
+async function loadDocs() {
+  const d = await api("api/docs");
+  DOCS = d.docs; CATS = d.cats; TAGLIST = d.tags;
+  byId.clear(); DOCS.forEach((x) => byId.set(x.id, x));
+  render();
+}
+async function loadStatus() {
+  try { ST = await api("api/status"); } catch (e) { return; }
+  pill();
+  const sig = [ST.total, ST.to_read, ST.ai_todo, ST.failed].join("/");
+  if (sig !== SIG) { const first = !SIG; SIG = sig; if (!first) loadDocs(); }
+}
+function pill() {
+  const p = $("#pill"), t = $(".txt", p);
+  p.className = "pill";
+  if (!ST.configured) { p.classList.add("busy"); t.textContent = "Set up your Windows folder"; return; }
+  if (ST.online === false) { p.classList.add("warn"); t.textContent = "PC offline"; p.title = ST.error; return; }
+  if (ST.installing) { p.classList.add("busy"); t.textContent = "Installing…"; return; }
+  if (ST.to_read) { p.classList.add("busy"); t.textContent = `Reading ${ST.total - ST.to_read} / ${ST.total}`; p.title = ST.current || ""; return; }
+  if (ST.ai_todo) { p.classList.add("busy"); t.textContent = `AI sorting · ${ST.ai_todo} left`; p.title = ST.ai_current || ""; return; }
+  p.classList.add("ok"); t.textContent = `${ST.total} documents · up to date`; p.title = "";
+}
+
+// ---------------------------------------------------------------- filtering
+function attention() {
+  return DOCS.filter((d) => d.due && d.due.d && days(d.due.d) >= -7 && days(d.due.d) <= 45).sort((a, b) => a.due.d.localeCompare(b.due.d));
+}
+function visible() {
+  let L = DOCS;
+  if (HITS) L = HITS.map((h) => byId.get(h.id)).filter(Boolean);
+  if (F.view === "attention") return attention().filter((d) => !HITS || HITS.some((h) => h.id === d.id));
+  if (F.cat) L = L.filter((d) => d.cat === F.cat);
+  if (F.tag) L = L.filter((d) => d.tags.includes(F.tag));
+  if (F.sender) L = L.filter((d) => d.sender === F.sender);
+  if (F.year) L = L.filter((d) => year(d) === F.year);
+  if (F.view === "problems") L = L.filter((d) => d.state === "error");
+  if (!HITS || SORT !== "new") {
+    const k = { new: (a, b) => (b.date || "").localeCompare(a.date || "") || b.mtime - a.mtime, old: (a, b) => (a.date || "9").localeCompare(b.date || "9"),
+      title: (a, b) => a.title.localeCompare(b.title, "de"), sender: (a, b) => (a.sender || "~").localeCompare(b.sender || "~", "de") }[SORT];
+    L = [...L].sort(k);
+  }
+  return L;
+}
+function setF(nf) { F = nf; localStorage.setItem("ds.filter", JSON.stringify(F)); LIMIT = 240; document.body.classList.remove("menu"); render(); window.scrollTo({ top: 0 }); }
+function count(fn) { const m = new Map(); DOCS.forEach((d) => [].concat(fn(d)).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1))); return m; }
+
+// ---------------------------------------------------------------- sidebar
+let SHOW_ALL_SENDERS = false;
+function renderSide() {
+  const cats = count((d) => d.cat), tags = count((d) => d.tags), snd = count((d) => d.sender), yrs = count(year);
+  const att = attention().length, probs = DOCS.filter((d) => d.state === "error").length;
+  const b = (on, attr, ic, label, n, cls = "") => `<button class="${on ? "on" : ""} ${cls}" ${attr}><span class="ic">${ic}</span><span>${esc(label)}</span><span class="n">${n ?? ""}</span></button>`;
+  const sends = [...snd.entries()].sort((a, b) => b[1] - a[1]);
+  let h = `<div class="nav">${b(F.view === "all" && !F.cat && !F.tag && !F.sender && !F.year, 'data-v="all"', "🗂", "All documents", DOCS.length)}
+    ${b(F.view === "attention", 'data-v="attention"', "⏰", "Needs attention", att || "", "att")}
+    ${probs ? b(F.view === "problems", 'data-v="problems"', "⚠", "Could not read", probs) : ""}</div>`;
+  h += `<div class="nav"><h4>Categories</h4>${CATS.filter((c) => cats.get(c.name)).map((c) => b(F.cat === c.name, `data-cat="${esc(c.name)}"`, c.icon, c.name, cats.get(c.name))).join("")}</div>`;
+  const tl = [...tags.entries()].sort((a, b) => b[1] - a[1]);
+  if (tl.length) h += `<div class="nav"><h4>Tags</h4><div class="chips">${tl.map(([t, n]) => `<button class="chip ${F.tag === t ? "on" : ""}" data-tag="${esc(t)}">${esc(t)} <small>${n}</small></button>`).join("")}</div></div>`;
+  if (sends.length) h += `<div class="nav"><h4>Senders</h4>${(SHOW_ALL_SENDERS ? sends : sends.slice(0, 8)).map(([s, n]) => b(F.sender === s, `data-snd="${esc(s)}"`, "✉", s, n)).join("")}
+    ${sends.length > 8 ? `<button class="more" id="moreSnd">${SHOW_ALL_SENDERS ? "show fewer" : `all ${sends.length} senders`}</button>` : ""}</div>`;
+  const yl = [...yrs.keys()].sort().reverse();
+  if (yl.length) h += `<div class="nav"><h4>Years</h4><div class="chips">${yl.map((y) => `<button class="chip ${F.year === y ? "on" : ""}" data-year="${y}">${y} <small>${yrs.get(y)}</small></button>`).join("")}</div></div>`;
+  const side = $("#side"); side.innerHTML = h;
+  side.querySelectorAll("[data-v]").forEach((x) => (x.onclick = () => setF({ view: x.dataset.v })));
+  side.querySelectorAll("[data-cat]").forEach((x) => (x.onclick = () => setF({ ...F, view: "all", cat: F.cat === x.dataset.cat ? null : x.dataset.cat })));
+  side.querySelectorAll("[data-tag]").forEach((x) => (x.onclick = () => setF({ ...F, view: "all", tag: F.tag === x.dataset.tag ? null : x.dataset.tag })));
+  side.querySelectorAll("[data-snd]").forEach((x) => (x.onclick = () => setF({ ...F, view: "all", sender: F.sender === x.dataset.snd ? null : x.dataset.snd })));
+  side.querySelectorAll("[data-year]").forEach((x) => (x.onclick = () => setF({ ...F, view: "all", year: F.year === x.dataset.year ? null : x.dataset.year })));
+  if ($("#moreSnd")) $("#moreSnd").onclick = () => { SHOW_ALL_SENDERS = !SHOW_ALL_SENDERS; renderSide(); };
+}
+
+// ---------------------------------------------------------------- main
+function badges(d) {
+  return `${d.amount ? `<span class="amt">${esc(money(d.amount))}</span>` : ""}${d.due && d.due.d ? `<span class="due ${dueCls(d.due.d)}" title="${esc(KIND[d.due.k] || "deadline")}">⏰ ${fmtD(d.due.d).slice(0, 6)}</span>` : ""}`;
+}
+function snippet(d) {
+  const h = HITS && HITS.find((x) => x.id === d.id);
+  return h && h.snip ? `<div class="snip">${esc(h.snip).replace(/\[\[/g, "<b>").replace(/\]\]/g, "</b>")}</div>` : "";
+}
+function card(d, i) {
+  const state = d.state === "new" ? "reading…" : d.state === "text" ? "sorting…" : d.state === "error" ? "⚠" : "";
+  return `<button class="card" data-id="${d.id}" style="animation-delay:${Math.min(i, 24) * 14}ms">
+    <div class="th" style="background-image:url('${thumb(d)}')" data-th>${state ? `<span class="state">${state}</span>` : ""}<span class="cat">${icon(d.cat)} ${esc(d.cat || "…")}</span></div>
+    <div class="bd"><div class="t">${esc(d.title || d.path.split("/").pop())}</div>
+    <div class="m">${esc([d.sender, fmtD(d.date)].filter(Boolean).join(" · ") || d.path)}</div>
+    ${d.tags.length || d.amount || d.due ? `<div class="bx">${badges(d)}${d.tags.slice(0, 2).map((t) => `<span class="tagb">${esc(t)}</span>`).join("")}</div>` : ""}
+    ${snippet(d)}</div></button>`;
+}
+function rowHtml(d) {
+  return `<button class="row" data-id="${d.id}"><img src="${thumb(d)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=ph>${icon(d.cat)}</span>'">
+    <div style="min-width:0"><div class="t">${esc(d.title || d.path)}</div><div class="s">${esc(d.cat)}${d.tags.length ? " · " + esc(d.tags.join(", ")) : ""}</div>${snippet(d)}</div>
+    <div class="s hide-s">${esc(d.sender || "")}</div><div class="s">${fmtD(d.date)}</div><div class="r hide-s">${badges(d)}</div></button>`;
+}
+function renderMain() {
+  const main = $("#main");
+  if (!ST.configured && !DOCS.length) {
+    main.innerHTML = `<div class="welcome"><h2>👋 Let's connect your documents</h2><p class="mut">Doc Sorter reads a shared folder on your Windows PC, recognises the text (also in scans and photos) and sorts everything into categories and tags. Your files stay on the PC – nothing is copied, nothing is changed there.</p><button class="btn" id="goSet">Connect Windows folder</button></div>`;
+    $("#goSet").onclick = settings; return;
+  }
+  const L = visible();
+  const title = F.view === "attention" ? "Needs attention" : F.view === "problems" ? "Could not read" : Q ? `Results for “${Q}”` : F.cat || F.tag || F.sender || (F.year ? `Year ${F.year}` : "All documents");
+  const fl = [["cat", F.cat], ["tag", F.tag], ["sender", F.sender], ["year", F.year]].filter(([, v]) => v);
+  let h = `<div class="bar"><h1>${esc(title)}</h1><span class="cnt">${L.length}</span>
+    ${fl.map(([k, v]) => `<span class="fchip">${esc(v)}<button data-un="${k}" aria-label="Remove filter ${esc(v)}">✕</button></span>`).join("")}
+    <span class="sp"></span>
+    ${F.view !== "attention" ? `<select class="sel" id="sort" aria-label="Sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A–Z</option><option value="sender">Sender A–Z</option></select>
+    <div class="seg"><button data-m="grid" class="${MODE === "grid" ? "on" : ""}">Grid</button><button data-m="list" class="${MODE === "list" ? "on" : ""}">List</button></div>` : ""}</div>`;
+  if (!L.length) h += `<div class="empty">${Q ? "Nothing found. Try another word – the search also looks inside the text." : F.view === "attention" ? "✓ No deadlines in the next weeks." : ST.to_read ? "Documents are being read – they appear here one by one." : "No documents here."}</div>`;
+  else if (F.view === "attention") {
+    h += `<div class="att-list">${L.map((d) => `<button class="att-row" data-id="${d.id}"><div class="d">${fmtD(d.due.d)}<small>${relD(d.due.d)}</small></div>
+      <img src="${thumb(d)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=ph>${icon(d.cat)}</span>'">
+      <div style="min-width:0"><div style="font-weight:600">${esc(d.title)}</div><div class="mut" style="font-size:12.5px">${esc(KIND[d.due.k] || "deadline")}${d.sender ? " · " + esc(d.sender) : ""}</div></div>
+      <div>${d.amount ? `<span class="amt">${esc(money(d.amount))}</span>` : ""} <span class="due ${dueCls(d.due.d)}">${relD(d.due.d)}</span></div></button>`).join("")}</div>`;
+  } else {
+    const show = L.slice(0, LIMIT);
+    if (MODE === "list") h += `<div class="list">${show.map(rowHtml).join("")}</div>`;
+    else if (SORT === "new" || SORT === "old") {
+      let cur = null, buf = [];
+      const flush = () => { if (buf.length) h += `<div class="grid">${buf.join("")}</div>`; buf = []; };
+      show.forEach((d, i) => {
+        const k = d.date ? d.date.slice(0, 7) : "?";
+        if (k !== cur) { flush(); cur = k; h += `<div class="month">${k === "?" ? "No date" : MON[+k.slice(5, 7) - 1] + " " + k.slice(0, 4)}</div>`; }
+        buf.push(card(d, i));
+      });
+      flush();
+    } else h += `<div class="grid">${show.map(card).join("")}</div>`;
+    if (L.length > LIMIT) h += `<button class="btn sec more-btn" id="more">Show more · ${L.length - LIMIT} left</button>`;
+  }
+  main.innerHTML = h;
+  if ($("#sort")) { $("#sort").value = SORT; $("#sort").onchange = (e) => { SORT = e.target.value; localStorage.setItem("ds.sort", SORT); render(); }; }
+  main.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { MODE = b.dataset.m; localStorage.setItem("ds.mode", MODE); render(); }));
+  main.querySelectorAll("[data-un]").forEach((b) => (b.onclick = () => setF({ ...F, [b.dataset.un]: null })));
+  main.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => openDoc(+b.dataset.id)));
+  if ($("#more")) $("#more").onclick = () => { LIMIT += 240; render(); };
+  // previews that don't exist yet: show the category icon instead of a white box
+  main.querySelectorAll("[data-th]").forEach((el) => {
+    const url = el.style.backgroundImage.slice(5, -2), im = new Image();
+    im.onerror = () => { el.classList.add("none"); el.style.backgroundImage = ""; el.insertAdjacentHTML("afterbegin", icon(byId.get(+el.parentElement.dataset.id)?.cat)); };
+    im.src = url;
+  });
+}
+function render() { renderSide(); renderMain(); }
+
+// ---------------------------------------------------------------- search
+let qT = null;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(qT);
+  qT = setTimeout(async () => {
+    Q = e.target.value.trim();
+    if (!Q) { HITS = null; render(); return; }
+    try { HITS = (await api("api/search?q=" + encodeURIComponent(Q))).hits; } catch (err) { HITS = []; }
+    LIMIT = 240; render();
+  }, 220);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $("#q").focus(); }
+});
+
+// ---------------------------------------------------------------- document view
+let CUR = null;
+function closeSheet() { document.querySelectorAll(".scrim, .sheet").forEach((x) => x.remove()); document.removeEventListener("keydown", sheetKeys); CUR = null; }
+function sheetKeys(e) {
+  if (e.key === "Escape") return closeSheet();
+  if (!CUR || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const L = visible(), i = L.findIndex((d) => d.id === CUR);
+  if (e.key === "ArrowRight" && L[i + 1]) openDoc(L[i + 1].id);
+  if (e.key === "ArrowLeft" && L[i - 1]) openDoc(L[i - 1].id);
+}
+function sheet(html, narrow) {
+  closeSheet();
+  const s = document.createElement("div"); s.className = "scrim"; s.onclick = closeSheet;
+  const w = document.createElement("div"); w.className = "sheet" + (narrow ? " narrow" : ""); w.setAttribute("role", "dialog"); w.innerHTML = html;
+  document.body.append(s, w); document.addEventListener("keydown", sheetKeys);
+  return w;
+}
+async function openDoc(id) {
+  CUR = id;
+  const base = byId.get(id) || {};
+  const w = sheet(`<div class="pv" id="pv"><div class="off"><img src="${thumb(base)}" alt="" onerror="this.remove()"><div>Loading…</div></div></div><div class="dt" id="dt"><div class="mut">Loading…</div></div>`);
+  let d;
+  try { d = await api("api/doc/" + id); } catch (e) { $("#dt", w).innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; return; }
+  CUR = id;
+  preview(d, w);
+  details(d, w);
+}
+function preview(d, w) {
+  const pv = $("#pv", w), url = `file/${d.id}`;
+  const off = (msg) => (pv.innerHTML = `<div class="off"><img src="${thumb(d)}" alt="" onerror="this.remove()"><div>${esc(msg)}</div><div class="mut" style="font-size:12.5px">The preview image and the recognised text are always here; the file itself lives on your PC.</div></div>`);
+  fetch(url, { method: "HEAD" }).then((r) => {
+    if (!r.ok) return r.status === 503 ? off("Your PC is off or not reachable – the file can't be opened right now.") : off("The file could not be opened.");
+    if (d.ext === ".pdf") pv.innerHTML = `<iframe src="${url}#view=FitH" title="${esc(d.title)}"></iframe>`;
+    else if (d.ext === ".txt") fetch(url).then((x) => x.text()).then((t) => (pv.innerHTML = `<pre>${esc(t)}</pre>`));
+    else pv.innerHTML = `<img class="img" src="${url}" alt="${esc(d.title)}">`;
+  }).catch(() => off("The file could not be opened."));
+}
+function details(d, w) {
+  const dt = $("#dt", w), ed = (k) => (d.manual.includes(k) ? `<span class="edited" title="You changed this – the AI won't touch it">✎ yours</span>` : "");
+  const senders = [...new Set(DOCS.map((x) => x.sender).filter(Boolean))].sort();
+  const alltags = [...new Set([...TAGLIST, ...DOCS.flatMap((x) => x.tags)])].sort();
+  const L = visible(), i = L.findIndex((x) => x.id === d.id);
+  dt.innerHTML = `<div class="top"><button class="ibtn" id="prev" title="Previous (←)" ${i > 0 ? "" : "disabled"}>‹</button><button class="ibtn" id="next" title="Next (→)" ${i >= 0 && i < L.length - 1 ? "" : "disabled"}>›</button><span class="sp"></span><button class="ibtn" id="x" aria-label="Close">✕</button></div>
+    <div class="fld" style="margin-top:0"><label>Title ${ed("title")}</label><input id="fTitle" value="${esc(d.title)}"></div>
+    ${d.summary ? `<div class="summary">✨ ${esc(d.summary)}</div>` : ""}
+    <div class="fld"><label>Category ${ed("cat")}</label><select id="fCat">${CATS.map((c) => `<option ${c.name === d.cat ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+    <div class="fld"><label>Tags ${ed("tags")}</label><div class="tagedit" id="fTags">${d.tags.map((t) => `<span class="t">${esc(t)}<button data-rm="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></span>`).join("")}<input id="fTagIn" list="tagl" placeholder="add tag…"></div>
+      <datalist id="tagl">${alltags.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></div>
+    <div class="fld"><div class="two"><div><label>Sender ${ed("sender")}</label><input id="fSnd" list="sndl" value="${esc(d.sender)}"><datalist id="sndl">${senders.map((s) => `<option value="${esc(s)}">`).join("")}</datalist></div>
+      <div><label>Date ${ed("date")}</label><input id="fDate" type="date" value="${esc(d.date)}"></div></div></div>
+    <div class="fld"><div class="two"><div><label>Amount ${ed("amount")}</label><input id="fAmt" inputmode="decimal" placeholder="e.g. 312,40" value="${d.amount ? d.amount.v.toFixed(2).replace(".", ",") : ""}"></div>
+      <div><label>Deadline ${ed("due")}</label><input id="fDue" type="date" value="${d.due ? esc(d.due.d) : ""}"></div></div>
+      ${d.due ? `<div class="hint">⏰ ${esc(KIND[d.due.k] || "deadline")} · ${relD(d.due.d)}</div>` : ""}</div>
+    <div class="fld"><label>Note</label><textarea id="fNote" placeholder="anything you want to remember">${esc(d.note)}</textarea></div>
+    <div class="path">📁 <span>${esc(d.win_path || d.path)}</span><button class="ibtn" id="cp" title="Copy path" style="width:30px;height:30px;font-size:13px">⧉</button></div>
+    <div class="acts"><a class="btn" href="file/${d.id}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Open</a>
+      <a class="btn sec" href="file/${d.id}?dl=1" style="display:inline-flex;align-items:center;text-decoration:none">Download</a>
+      <button class="btn sec" id="resort" title="Forget your changes and let the sorting decide again">Sort again</button></div>
+    <p class="mut" style="font-size:12px;margin-top:12px">${d.pages ? d.pages + (d.pages === 1 ? " page" : " pages") + " · " : ""}${d.ocr ? "text recognised from the scan · " : ""}${d.ai === 1 ? "sorted by AI" : "sorted by rules"}${d.err ? ` · <span style="color:var(--red)">${esc(d.err)}</span>` : ""}</p>
+    <details class="txt"><summary>Recognised text</summary><pre>${esc(d.text || "(no text)")}</pre></details>`;
+  const save = async (vals, msg = "Saved") => {
+    try { const r = await api("api/doc/" + d.id, vals, "PATCH"); Object.assign(d, r); byId.set(d.id, Object.assign(byId.get(d.id) || {}, r)); toast(msg); renderSide(); details(d, w); }
+    catch (e) { toast("⚠ " + e.message, 4000); }
+  };
+  $("#x", dt).onclick = closeSheet;
+  $("#prev", dt).onclick = () => L[i - 1] && openDoc(L[i - 1].id);
+  $("#next", dt).onclick = () => L[i + 1] && openDoc(L[i + 1].id);
+  $("#fTitle", dt).onchange = (e) => save({ title: e.target.value.trim() });
+  $("#fCat", dt).onchange = (e) => save({ cat: e.target.value });
+  $("#fSnd", dt).onchange = (e) => save({ sender: e.target.value.trim() });
+  $("#fDate", dt).onchange = (e) => save({ date: e.target.value });
+  $("#fNote", dt).onchange = (e) => save({ note: e.target.value });
+  $("#fAmt", dt).onchange = (e) => { const v = parseFloat(e.target.value.replace(/\./g, "").replace(",", ".")); save({ amount: isNaN(v) ? "" : { v, c: "EUR" } }); };
+  $("#fDue", dt).onchange = (e) => save({ due: e.target.value ? { d: e.target.value, k: (d.due && d.due.k) || "deadline" } : "" });
+  dt.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => save({ tags: d.tags.filter((t) => t !== b.dataset.rm) })));
+  $("#fTagIn", dt).onkeydown = (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); save({ tags: [...new Set([...d.tags, e.target.value.trim()])] }); } };
+  $("#fTagIn", dt).onchange = (e) => { if (alltags.includes(e.target.value)) save({ tags: [...new Set([...d.tags, e.target.value])] }); };
+  $("#cp", dt).onclick = () => { navigator.clipboard.writeText(d.win_path || d.path).then(() => toast("Path copied")); };
+  $("#resort", dt).onclick = async () => { await api(`api/doc/${d.id}/reset`, {}); toast("Sorting again – takes a moment"); closeSheet(); setTimeout(loadDocs, 2500); };
+}
+
+// ---------------------------------------------------------------- settings
+async function settings() {
+  await loadStatus();
+  const ago = (t) => { if (!t) return "never"; const s = Math.round(Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : new Date(t * 1000).toLocaleString(); };
+  const w = sheet(`<div class="dt"><div class="top"><h2 style="margin:0">Settings</h2><span class="sp"></span><button class="ibtn" id="x" aria-label="Close">✕</button></div>
+    <h3 style="margin:18px 0 0;font-size:15px">Windows folder</h3>
+    <p class="mut" style="margin:4px 0 0;font-size:13px">Only read, never changed. Doc Sorter keeps the recognised text, the sorting and a small preview image – no copies of your files.</p>
+    <div class="fld"><label>Shared folder</label><input id="sUnc" placeholder="\\\\BEARA\\Documents" value="${esc(ST.unc)}" spellcheck="false"></div>
+    <div class="fld"><div class="two"><div><label>Windows user</label><input id="sUser" value="${esc(ST.user)}" spellcheck="false" autocomplete="off"></div>
+      <div><label>Password</label><input id="sPass" type="password" autocomplete="new-password" placeholder="${ST.has_pass ? "(saved – leave empty to keep)" : "Windows password"}"></div></div></div>
+    <div class="fld"><label>Check for changes every</label><select id="sEvery"><option value="60">minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></div>
+    <div class="acts"><button class="btn" id="sSave">Save &amp; connect</button><button class="btn sec" id="sTest">Test</button><button class="btn sec" id="sScan">Check now</button></div>
+    <div id="sMsg"></div>
+    <details class="help"><summary>How to share a folder in Windows</summary><ol>
+      <li>Right-click the folder → Properties → <b>Sharing</b> → Advanced Sharing → Share this folder → Permissions: your user <b>Read</b>.</li>
+      <li><b>Security</b> tab → Edit → Add the same user → Read &amp; execute.</li>
+      <li>Network set to <b>Private</b>. The user needs a password.</li>
+      <li>If the PC name isn't found, use its IP address: <code>\\\\192.168.178.xx\\Documents</code>.</li></ol></details>
+    <h3 style="margin:24px 0 0;font-size:15px">AI sorting</h3>
+    <p class="mut" style="margin:4px 0 0;font-size:13px">Without AI, documents are sorted by rules right away. With a model from the Ollama app, titles, categories and tags get better (takes longer).</p>
+    <div class="fld"><label>Model</label><select id="sModel"><option value="">– no AI, rules only –</option>${(ST.models || []).map((m) => `<option ${m === ST.ai_model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <div class="hint">${ST.models && ST.models.length ? "Small models (3–8B) are fast enough; e.g. gemma3:4b or qwen3:4b." : "Ollama not found – install the Ollama app to use AI."}</div></div>
+    <div class="acts"><button class="btn sec" id="sAi">Save model</button><button class="btn sec" id="sResort">Re-sort everything with AI</button></div>
+    <h3 style="margin:24px 0 0;font-size:15px">Status</h3>
+    <div class="stat"><span>Connection</span><b>${ST.online === false ? "⚠ " + esc(ST.error) : ST.online ? "✓ connected" : "–"}</b>
+      <span>Documents</span><b>${ST.total}</b><span>Still to read</span><b>${ST.to_read}</b><span>AI still to sort</span><b>${ST.ai_todo}</b>
+      <span>Could not read</span><b>${ST.failed}</b><span>Last check</span><b>${ago(ST.last)}</b>
+      ${ST.ai_error ? `<span>AI problem</span><b style="color:var(--red)">${esc(ST.ai_error)}</b>` : ""}</div>
+    <p class="mut" style="font-size:12px;margin-top:20px">Doc Sorter ${esc(ST.version)}</p></div>`, true);
+  $("#sEvery", w).value = String(ST.every || 60);
+  $("#x", w).onclick = closeSheet;
+  const msg = (ok, t) => ($("#sMsg", w).innerHTML = `<div class="msg ${ok ? "ok" : "bad"}">${esc(t)}</div>`);
+  const body = () => ({ unc: $("#sUnc", w).value.trim(), user: $("#sUser", w).value.trim(), pass: $("#sPass", w).value, every: +$("#sEvery", w).value });
+  const run = async (url, label) => {
+    msg(true, label);
+    try {
+      const r = await api(url, body());
+      msg(true, `✓ Connected – ${r.found} document${r.found === 1 ? "" : "s"} found${r.skipped ? ` (${r.skipped} other files are left out)` : ""}.${url.endsWith("settings") ? "\nSaved – reading starts now. The first documents appear within a minute." : ""}`);
+      if (url.endsWith("settings")) { $("#sPass", w).value = ""; setTimeout(loadDocs, 3000); }
+    } catch (e) { msg(false, e.message); }
+  };
+  $("#sTest", w).onclick = () => run("api/test", "Connecting… (the first time Doc Sorter installs Windows support, about a minute)");
+  $("#sSave", w).onclick = () => run("api/settings", "Connecting…");
+  $("#sScan", w).onclick = async () => { await api("api/rescan", {}); toast("Checking the folder…"); };
+  $("#sAi", w).onclick = async () => { try { await api("api/settings", { ai_model: $("#sModel", w).value, ai_off: !$("#sModel", w).value }); toast("Saved"); } catch (e) { toast("⚠ " + e.message); } };
+  $("#sResort", w).onclick = async () => { if (!confirm("Let the AI sort all documents again? Your own changes stay.")) return; await api("api/resort", {}); toast("AI sorting started"); };
+}
+
+$("#setBtn").onclick = settings;
+$("#pill").onclick = settings;
+$("#menuBtn").onclick = () => document.body.classList.toggle("menu");
+loadStatus().then(loadDocs);
+setInterval(loadStatus, 5000);
+</script>
+</body>
+</html>
