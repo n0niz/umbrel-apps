@@ -4,7 +4,7 @@ name: Doc Sorter
 tagline: Your Windows documents – sorted, searchable, no copies
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-doc-sorter/icon.svg
 category: files
-version: "2.0.0"
+version: "2.0.1"
 port: 4951
 description: >-
   Doc Sorter reads a shared folder on your Windows PC, recognises the text (also
@@ -25,12 +25,9 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Rebuilt from scratch: Doc Sorter no longer needs Paperless. It reads your
-  shared Windows folder directly, recognises the text, sorts everything into
-  categories and tags, and shows it in one simple page with search, "needs
-  attention" and a document view. No copies – files stay on your PC. Your
-  Windows folder settings carry over. Paperless itself is not touched: your
-  documents there stay until you remove that app yourself.
+  AI sorting with Gemma 4 runs without its slow "thinking" step (much faster,
+  same result). Rebuilt in 2.0: Doc Sorter reads your shared Windows folder
+  directly, no Paperless, no copies.
 dependencies: []
 path: ""
 defaultUsername: ""

@@ -523,7 +523,7 @@ def ai_sort(r):
             "options": {"temperature": 0.1, "num_ctx": 4096},
             "messages": [{"role": "user", "content": PROMPT.format(cats=", ".join(rules.CAT_NAMES), tags=", ".join(rules.TAG_NAMES),
                                                                    name=name, folder=folder, text=text)}]}
-    if re.search(r"qwen3|deepseek-r1|gpt-oss|magistral", model, re.I):
+    if re.search(r"qwen3|deepseek-r1|gpt-oss|magistral|gemma4|gemma-4|granite4|phi4-reasoning", model, re.I):
         body["think"] = False
     req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as resp:
