@@ -4,7 +4,7 @@ name: Spending Trends
 tagline: Editable money home page, StarMoney-style reports and your Kraken Bitcoin stack
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-trends/icon.svg
 category: finance
-version: "2.22.0"
+version: "2.22.1"
 port: 4949
 description: >-
   A reporting app for your Firefly III data. An editable home page with
@@ -26,10 +26,12 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Bitcoin bought no longer eats "Left over": money sent to an exchange (Kraken,
-  Strike, Bitpanda, Coinbase …) and categories named Crypto or Bitcoin count as
-  saved and invested everywhere, like your savings categories. The Left over
-  tile now shows how much of it you invested this month.
+  Bitcoin bought now reduces "Left over" (the money is gone) without counting
+  as spending: Left over = income − spent − invested − paid back. Money sent to
+  an exchange (Kraken, Strike, Bitpanda, Coinbase …) and categories named Crypto
+  or Bitcoin count as invested automatically, like your savings categories. The
+  Income vs expenses report shows a "Saved & invested" column, the money flow
+  shows it as its own block, and the savings rate still counts it as saved.
 dependencies:
   - firefly-iii
 path: ""

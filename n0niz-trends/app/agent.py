@@ -355,9 +355,10 @@ def facts(rows, month, currency="EUR", upto_day=None, bills=None, savings=()):
     have12 = [k for k in last12 if exp.get(k)]
     avg = lambda d: sum(d.get(k, 0) for k in have12) / len(have12) if have12 else 0  # noqa: E731
     f = {"month": month, "partial": bool(upto_day), "spent": round(exp[month], 2), "income": round(inc[month], 2),
-         "net": round(inc[month] - exp[month], 2), "spent_prev": round(exp.get(prev, 0), 2), "spent_last_year": round(exp.get(ly, 0), 2),
+         # left over after spending and after what went into savings (e.g. Bitcoin bought)
+         "net": round(inc[month] - exp[month] - saved.get(month, 0), 2), "spent_prev": round(exp.get(prev, 0), 2), "spent_last_year": round(exp.get(ly, 0), 2),
          "spent_avg12": round(avg(exp), 2), "months_of_history": len(have12)}
-    f["savings_rate"] = round(f["net"] / f["income"], 3) if f["income"] else None
+    f["savings_rate"] = round((inc[month] - exp[month]) / f["income"], 3) if f["income"] else None
     f["saved"] = round(saved.get(month, 0), 2)
     f["saved_avg12"] = round(sum(saved.get(k, 0) for k in last12) / len(have12), 2) if have12 else 0
     f["savings_categories"] = sorted(sav)
