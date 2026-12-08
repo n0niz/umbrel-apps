@@ -4,7 +4,7 @@ name: Spending Trends
 tagline: Editable money home page, StarMoney-style reports and your Kraken Bitcoin stack
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-trends/icon.svg
 category: finance
-version: "2.21.9"
+version: "2.22.0"
 port: 4949
 description: >-
   A reporting app for your Firefly III data. An editable home page with
@@ -26,12 +26,10 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Latest transactions are in the same order as in Firefly (newest booking first
-  within a day), the amount column comes right after the payee so it is always
-  visible, and a description is only shown when it says more than the payee.
-  Subscriptions overview: one booking linked to a Firefly subscription (e.g. a
-  Google Play charge linked to Zattoo) no longer hides your other subscriptions
-  from the same payee.
+  Bitcoin bought no longer eats "Left over": money sent to an exchange (Kraken,
+  Strike, Bitpanda, Coinbase …) and categories named Crypto or Bitcoin count as
+  saved and invested everywhere, like your savings categories. The Left over
+  tile now shows how much of it you invested this month.
 dependencies:
   - firefly-iii
 path: ""

@@ -27,6 +27,19 @@ NOT_LEARNED_TAGS = OWN_TAGS | {"check", "krak-card"}   # tags that describe the 
 CARD_TAGS = {"krak-card", "amex", "dkb-visa", "visa", "card", "mastercard", "kreditkarte", "creditcard"}
 
 
+
+# Bitcoin bought is saving, not spending (same rule as the page): a savings category, a category that
+# looks like crypto/bitcoin, or money sent to an exchange
+_SAV_CAT = re.compile(r"^(crypto|krypto|bitcoin|btc)\b", re.I)
+_SAV_PAYEE = re.compile(r"\b(kraken|payward|strike|bitpanda|coinbase|binance|bison|relai|21bitcoin|pocket ?bitcoin)\b", re.I)
+
+
+def is_sav(r, sav):
+    if r[3] in sav:
+        return True
+    return r[1] == "e" and not (len(r) > 11 and r[11]) and bool(_SAV_CAT.match(r[3] or "") or _SAV_PAYEE.search(r[6] or ""))
+
+
 def learnable_tag(t, j):
     """A tag worth copying to other bookings of the same payee: not a to-do, not the agent's own, not the card or account."""
     low = t.lower()
@@ -316,9 +329,9 @@ def facts(rows, month, currency="EUR", upto_day=None, bills=None, savings=()):
     sav = set(savings or ())
     saved = defaultdict(float)
     for r in rows:
-        if r[3] in sav and not (upto_day and r[0] == month and int(r[9][8:10]) > upto_day):
+        if is_sav(r, sav) and not (upto_day and r[0] == month and int(r[9][8:10]) > upto_day):
             saved[r[0]] += r[2] if r[1] == "e" else -r[2]
-    rows = [r for r in rows if r[3] not in sav]
+    rows = [r for r in rows if not is_sav(r, sav)]
     exp, inc = defaultdict(float), defaultdict(float)
     by_cat, by_payee, by_tag = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(float))
     biggest = []
@@ -521,7 +534,7 @@ def year_stories(rows, month, currency="EUR", partial=False, savings=(), top=3, 
     before_w = [_mkey(y, m - n - i) for i in range(nb - 1, -1, -1)]
     span = before_w + now_w
     sav = set(savings or ())
-    rows = [r for r in rows if r[7] == currency and not (len(r) > 11 and r[11]) and r[3] not in sav and r[0] in span]
+    rows = [r for r in rows if r[7] == currency and not (len(r) > 11 and r[11]) and not is_sav(r, sav) and r[0] in span]
     have = {r[0] for r in rows}
     if sum(1 for k in before_w if k in have) < max(1, nb // 2) or sum(1 for k in now_w if k in have) < max(1, n // 2):
         return []
@@ -732,7 +745,7 @@ def undiscovered(rows, bills=None, today=None, currency="EUR", savings=(), month
     start = (today - timedelta(days=int(months * 30.5) + 20)).isoformat()
     sav = set(savings or ())
     exp = [r for r in rows if r[7] == currency and r[1] == "e" and r[9] >= start and r[9] <= today.isoformat()
-           and not (len(r) > 11 and r[11]) and r[3] not in sav]
+           and not (len(r) > 11 and r[11]) and not is_sav(r, sav)]
     # what Firefly already knows: per subscription the payee words and its amount range
     known = []
     for b in bills or []:
@@ -800,7 +813,7 @@ def subscriptions(rows, bills=None, today=None, currency="EUR", savings=()):
     Savings categories (e.g. a BTC savings plan) are left out."""
     today = today or date.today()
     sav = set(savings or ())
-    rows = [r for r in rows if r[7] == currency and r[1] == "e" and not (len(r) > 11 and r[11]) and r[3] not in sav]
+    rows = [r for r in rows if r[7] == currency and r[1] == "e" and not (len(r) > 11 and r[11]) and not is_sav(r, sav)]
     # Firefly subscriptions per payee, to recognise their older payments from before a rule linked them
     bill_by = {b["name"]: b for b in (bills or []) if b.get("active", True)}
     billed = defaultdict(list)

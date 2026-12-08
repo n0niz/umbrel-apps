@@ -366,7 +366,7 @@
     <label>Personal access token<input type="password" id="ffToken" autocomplete="off"></label>
     <label>Load history from<input type="date" id="ffHist"></label>
     <h3>Saving, not spending</h3>
-    <div class="sub" style="margin-top:4px">Bookings in these categories (e.g. BTC purchases) are shown as saved and invested, not as expenses or income.</div>
+    <div class="sub" style="margin-top:4px">Bookings in these categories are shown as saved and invested, not as expenses or income. Money sent to an exchange (Kraken, Strike, Bitpanda, Coinbase …) and categories named Crypto or Bitcoin count as saved automatically.</div>
     <div id="savPick" style="margin-top:8px"></div>
     <h3>Kraken (for the Bitcoin page)</h3>
     <div class="sub" style="margin-top:4px">Use a read-only key with only <b>Query Funds</b> and <b>Query Ledger Entries</b>. The key from your Kraken importer works.</div>
@@ -551,7 +551,13 @@
     return PERIOD_NAME[spec.period] || PERIOD_NAME["12m"];
   }
   const savCats = () => new Set(((D.cfg && D.cfg.savings_categories) || []).filter((c) => c !== "-"));
-  const isSav = (r) => savCats().has(r[3]);
+  // a Bitcoin purchase is saving, not spending: its category is one of your savings categories (or looks
+  // like crypto/bitcoin), or the money goes to an exchange (a SEPA transfer to Kraken/Strike & co.).
+  // Krak card payments are not caught: there the payee is the shop, not Kraken.
+  const SAV_CAT = /^(crypto|krypto|bitcoin|btc)\b/i;
+  const SAV_PAYEE = /\b(kraken|payward|strike|bitpanda|coinbase|binance|bison|relai|21bitcoin|pocket ?bitcoin)\b/i;
+  const isSavIn = (r, sv) => sv.has(r[3]) || (r[1] === "e" && !r[11] && (SAV_CAT.test(r[3] || "") || SAV_PAYEE.test(r[6] || "")));
+  const isSav = (r) => isSavIn(r, savCats());
   function filterRows(spec, range, kind) {
     const sv = savCats();
     range = range || periodRange(spec);
@@ -561,7 +567,7 @@
     const vals = spec.fdim && spec.fvalues && spec.fvalues.length ? new Set(spec.fvalues) : null;
     return D.rows.filter((r) => r[7] === D.cur && r[9] >= range.from && r[9] <= range.to
       && (spec.loans || !r[11])
-      && (spec.savings || !sv.has(r[3]))
+      && (spec.savings || !isSavIn(r, sv))
       && (kind === "both" || r[1] === kind)
       && (!acc || acc.has(r[8]))
       && (!vals || keysOf(r, spec.fdim).some((k) => vals.has(k)))
@@ -891,7 +897,7 @@
     for (const r of btcRows) { const i = pos.get(r[0]); if (i != null) W[i] += btcOf(r) * D.btcEur; }
     const worthStat = btcRows.length ? stat(`Its ${intF(Math.round(btcTot * 1e8))} sats today`, `${eur(btcNow)} <span class="sub ${btcNow >= btcThen ? "pos" : "neg"}">${btcThen ? `${btcNow >= btcThen ? "+" : ""}${Math.round((btcNow / btcThen - 1) * 100)}%` : ""}</span>`) : "";
     if (spec.split && kind !== "both") return rSplit(host, spec, mode, months, rows.filter((r) => r[1] === kind), kind);
-    host.innerHTML = `<div class="sumline">${kind !== "e" ? stat("Income", eur(ti), "pos") : ""}${kind !== "i" ? stat("Expenses", eur(te), "neg") : ""}${kind === "both" ? stat("Left over", eur(ti - te), ti - te >= 0 ? "pos" : "neg") : ""}${ts ? stat(`of which saved (${[...savCats()].join(", ")})`, eur(ts)) : ""}${kind === "both" && ti > 0 ? stat("Savings rate", pct((ti - te) / ti, 0)) : ""}${months.length > 1 ? stat(kind === "i" ? "Ø income / month" : "Ø spent / month", eur((kind === "i" ? ti : te) / months.length)) : ""}${worthStat}</div><div class="cb"></div><div class="legend"></div>${mode === "full" ? `<div class="tbl"></div><div class="drill"></div>` : ""}`;
+    host.innerHTML = `<div class="sumline">${kind !== "e" ? stat("Income", eur(ti), "pos") : ""}${kind !== "i" ? stat("Expenses", eur(te), "neg") : ""}${kind === "both" ? stat("Left over", eur(ti - te), ti - te >= 0 ? "pos" : "neg") : ""}${ts ? stat("of which saved & invested", eur(ts)) : ""}${kind === "both" && ti > 0 ? stat("Savings rate", pct((ti - te) / ti, 0)) : ""}${months.length > 1 ? stat(kind === "i" ? "Ø income / month" : "Ø spent / month", eur((kind === "i" ? ti : te) / months.length)) : ""}${worthStat}</div><div class="cb"></div><div class="legend"></div>${mode === "full" ? `<div class="tbl"></div><div class="drill"></div>` : ""}`;
     const groups = [];
     if (kind !== "e") groups.push({ name: "Income", color: C.inc, values: I });
     if (kind !== "i") groups.push({ name: "Expenses", color: C.exp, values: E });
@@ -1023,6 +1029,9 @@
     const debtRows = (k) => spec.repay === false ? [] : D.rows.filter((r) => r[11] && r[1] === "e" && r[7] === D.cur && mk(r) === k && (!acc || acc.has(r[8])));
     const cr = debtRows(cur), pr = debtRows(prev), crs = sum(cr.map((r) => r[2])), prs = sum(pr.map((r) => r[2]));
     const debtTo = [...new Set(cr.map((r) => r[6]))].join(", ");
+    // saved and invested (e.g. Bitcoin bought): not spending, so Left over keeps it – shown beside it
+    const savSum = (k) => sum(D.rows.filter((r) => r[1] === "e" && r[7] === D.cur && !r[11] && isSav(r) && mk(r) === k && (!acc || acc.has(r[8]))).map((r) => r[2]));
+    const svc = savSum(cur), svp = savSum(prev);
     // how far into the month we are (salary day to salary day, or the calendar month)
     const pStart = pd ? new Date(y, m - 1, pd) : new Date(y, m, 1), pEnd = pd ? new Date(y, m, pd) : new Date(y, m + 1, 1);
     const frac = Math.min(1, Math.max(0, (now - pStart) / (pEnd - pStart)));
@@ -1060,7 +1069,7 @@
     const debtTile = crs || prs ? `<div class="tile"><span>Paid back ${MN}</span><b>${eur(crs)}</b><small>${debtTo ? `${esc(debtTo)} · ` : ""}last month ${eur(prs)}</small></div>` : "";
     host.innerHTML = `<div class="tiles">
       <div class="tile"><span>Income ${MN}</span><b class="pos">${eur(ci)}</b><small>${pd ? `from ${pd}. ${PMN} · ` : ""}last month ${eur(pi)} · Ø ${eur(ai)}</small></div>
-      <div class="tile"><span>Left over</span><b class="${ci - ce - crs >= 0 ? "pos" : "neg"}">${eur(ci - ce - crs)}</b><small>after ${eur(ce)} spent${crs ? ` and ${eur(crs)} paid back` : ""} · last month ${eur(pi - pe - prs)}</small></div>
+      <div class="tile"><span>Left over</span><b class="${ci - ce - crs >= 0 ? "pos" : "neg"}">${eur(ci - ce - crs)}</b><small>after ${eur(ce)} spent${crs ? ` and ${eur(crs)} paid back` : ""} · last month ${eur(pi - pe - prs)}</small>${svc || svp ? `<small>${svc ? `${eur(svc)} of it saved & invested` : "nothing invested yet"}${svp ? ` · last month ${eur(svp)}` : ""}</small>` : ""}</div>
       ${cbTile}${bigTile}${debtTile}${catTiles}
       <div class="tile"><span>Top categories ${MN}</span>${cats.length ? cats.map((c) => `<small style="display:flex;justify-content:space-between;gap:6px;color:var(--text)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span><span>${eur(c.total)}</span></small>`).join("") : "<small>no spending yet</small>"}</div>
     </div>`;
@@ -2638,8 +2647,8 @@
     };
     const cardBill = (r) => r[2] >= 100 && /card payment|kreditkarte|kartenabrechnung|american express|\bamex\b|visa.?abrechnung|mastercard.?abrechnung/i.test(`${r[6]} ${r[10] || ""}`);
     const last90 = rows.filter((r) => r[1] === "e" && r[9] >= since90 && r[9] < tIso && !r[11] && !r[12]);
-    const autoDaily = sum(last90.filter((r) => !sav.has(r[3]) && !looksFixed(r) && !cardBill(r)).map((r) => r[2])) / 90;
-    const autoSav = sum(last90.filter((r) => sav.has(r[3])).map((r) => r[2])) / 90;
+    const autoDaily = sum(last90.filter((r) => !isSavIn(r, sav) && !looksFixed(r) && !cardBill(r)).map((r) => r[2])) / 90;
+    const autoSav = sum(last90.filter((r) => isSavIn(r, sav)).map((r) => r[2])) / 90;
     // your own values win: loan payment, everyday spending and saving per month
     const P = D.prefs || {}, own = (k) => (P[k] === undefined || P[k] === null || P[k] === "" ? null : +P[k]);
     const daily = own("fcDaily") != null ? own("fcDaily") / 30 : autoDaily;
@@ -2818,7 +2827,7 @@
     const now = new Date(), ym = (k) => { const x = new Date(now.getFullYear(), now.getMonth() - k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
     const aFrom = ym(12), aTo = ym(1), bFrom = ym(24), bTo = ym(13);
     const sav = savCats();
-    const E = rows.filter((r) => r[1] === "e" && !r[11] && r[2] > 0 && !sav.has(r[3]) && !/crypto|bitcoin|sparen|savings/i.test(r[3] || ""));
+    const E = rows.filter((r) => r[1] === "e" && !r[11] && r[2] > 0 && !isSavIn(r, sav) && !/crypto|bitcoin|sparen|savings/i.test(r[3] || ""));
     const A = E.filter((r) => r[0] >= aFrom && r[0] <= aTo), B = E.filter((r) => r[0] >= bFrom && r[0] <= bTo);
     const span = (f, t) => `${MONTHS[+f.slice(5, 7) - 1]} ${f.slice(2, 4)} – ${MONTHS[+t.slice(5, 7) - 1]} ${t.slice(2, 4)}`;
     const thenL = span(bFrom, bTo), nowL = span(aFrom, aTo);
