@@ -368,6 +368,8 @@
     <h3>Saving, not spending</h3>
     <div class="sub" style="margin-top:4px">Bookings in these categories are shown as saved and invested, not as expenses or income. Money sent to an exchange (Kraken, Strike, Bitpanda, Coinbase …) and categories named Crypto or Bitcoin count as saved automatically.</div>
     <div id="savPick" style="margin-top:8px"></div>
+    <div class="sub" style="margin-top:10px">Money moved to these <b>accounts</b> (a transfer from DKB, Krak …) counts as saved and lowers Left over, and is listed with your bookings. Moving it back counts the other way; moves between two of them are left out. If you also book an account's own card payments in Firefly (e.g. Wise), leave it out here, or that money is counted twice.</div>
+    <div id="movPick" style="margin-top:8px"></div>
     <h3>Kraken (for the Bitcoin page)</h3>
     <div class="sub" style="margin-top:4px">Use a read-only key with only <b>Query Funds</b> and <b>Query Ledger Entries</b>. The key from your Kraken importer works.</div>
     <label>API key<input type="password" id="krKey" autocomplete="off"></label>
@@ -556,7 +558,8 @@
   // Krak card payments are not caught: there the payee is the shop, not Kraken.
   const SAV_CAT = /^(crypto|krypto|bitcoin|btc)\b/i;
   const SAV_PAYEE = /\b(kraken|payward|strike|bitpanda|coinbase|binance|bison|relai|21bitcoin|pocket ?bitcoin)\b/i;
-  const isSavIn = (r, sv) => sv.has(r[3]) || (r[1] === "e" && !r[11] && (SAV_CAT.test(r[3] || "") || SAV_PAYEE.test(r[6] || "")));
+  // r[15]: a transfer from an everyday account to Wise, Strike, a savings or BTC account (see Settings) – or back
+  const isSavIn = (r, sv) => r[15] === 1 || sv.has(r[3]) || (r[1] === "e" && !r[11] && (SAV_CAT.test(r[3] || "") || SAV_PAYEE.test(r[6] || "")));
   const isSav = (r) => isSavIn(r, savCats());
   function filterRows(spec, range, kind) {
     const sv = savCats();
@@ -868,7 +871,7 @@
     // the description only when it says more than the payee; amount right after it, so it is always visible
     const desc = (r) => (r[10] && r[10].trim().toLowerCase() !== String(r[6] || "").trim().toLowerCase() ? `<div class="sub txd">${esc(r[10])}</div>` : "");
     return `<div class="tablewrap"><table class="txt"><thead><tr><th>Date</th><th class="l">Payee</th><th>Amount</th><th class="l">Category</th><th class="l">Account</th></tr></thead><tbody>${list.map((r) =>
-      `<tr><td>${ddmm(r[9])}</td><td class="l wr">${esc(r[6] || r[10])}${r[6] ? desc(r) : ""}</td><td class="${r[1] === "i" ? "pos" : ""}">${r[1] === "i" ? "+" : "−"}${eur2(r[2])}</td><td class="l">${esc(r[3] || "–")}</td><td class="l">${esc(r[8])}</td></tr>`).join("")}</tbody></table></div>${rows.length > limit ? `<div class="sub" style="margin-top:6px">Showing the newest ${limit} of ${rows.length}.</div>` : ""}`;
+      `<tr><td>${ddmm(r[9])}</td><td class="l wr">${esc(r[6] || r[10])}${r[6] ? desc(r) : ""}</td><td class="${r[1] === "i" ? "pos" : ""}">${r[1] === "i" ? "+" : "−"}${eur2(r[2])}</td><td class="l">${esc(r[3] || (isSav(r) ? "Saved & invested" : "–"))}</td><td class="l">${esc(r[8])}</td></tr>`).join("")}</tbody></table></div>${rows.length > limit ? `<div class="sub" style="margin-top:6px">Showing the newest ${limit} of ${rows.length}.</div>` : ""}`;
   }
   function drill(host, rows, title) {
     const d = host.querySelector(".drill");
@@ -905,7 +908,7 @@
     if (kind === "both" && ts) groups.push({ name: "Saved", color: C.btc, values: Sv });
     const line = kind === "both" ? { name: "Left over", color: C.net, values: N } : btcRows.length ? { name: "Worth today (BTC)", color: C.btc, values: W } : null;
     barChart(host.querySelector(".cb"), months, groups, { line, labelFmt: monthLabel, height: mode === "full" ? 300 : 220,
-      onClick: mode === "full" ? (i) => drill(host, rows.filter((r) => r[0] === months[i]), monthLabel(months[i], true)) : null });
+      onClick: mode === "full" ? (i) => drill(host, all.filter((r) => r[0] === months[i]), monthLabel(months[i], true)) : null });
     host.querySelector(".legend").innerHTML = legendHtml(groups.concat(line ? [line] : []));
     if (mode !== "full") return;
     const wb = btcRows.length > 0;
@@ -914,7 +917,7 @@
     html += `<tr class="total"><td>Total</td><td>${eur2(ti)}</td><td>${eur2(te)}</td>${ts ? `<td>${eur2(ts)}</td>` : ""}<td>${eur2(tl)}</td><td>${ti > 0 ? pct((ti - te) / ti, 0) : "–"}</td>${wb ? `<td>${eur2(btcNow)}</td>` : ""}</tr>`;
     html += `<tr><td class="sub">Ø per month</td><td>${eur2(ti / months.length)}</td><td>${eur2(te / months.length)}</td>${ts ? `<td>${eur2(ts / months.length)}</td>` : ""}<td>${eur2(tl / months.length)}</td><td></td>${wb ? "<td></td>" : ""}</tr></tbody></table></div>`;
     const tbl = host.querySelector(".tbl"); tbl.innerHTML = html;
-    tbl.querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", () => { const i = +tr.dataset.i; drill(host, rows.filter((r) => r[0] === months[i]), monthLabel(months[i], true)); }));
+    tbl.querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", () => { const i = +tr.dataset.i; drill(host, all.filter((r) => r[0] === months[i]), monthLabel(months[i], true)); }));
   }
 
   // expenses (or income) per month, split by tag / payee / account / category: stacked bars + a table of shares
@@ -987,7 +990,8 @@
   }
 
   function rRecent(host, spec, mode) {
-    const rows = filterRows(spec, { from: periodRange(spec).from, to: TODAY });
+    // money moved to savings, Wise or Bitcoin is gone from your accounts too, so it is listed
+    const rows = filterRows({ ...spec, savings: true }, { from: periodRange(spec).from, to: TODAY });
     host.innerHTML = mode === "full" ? txTable(rows, 500) : (() => {
       const list = [...rows].sort(byNewest).slice(0, 8);
       if (!list.length) return `<div class="empty">No bookings.</div>`;
@@ -1004,7 +1008,7 @@
     // day of the largest income in the last 10 days moves the start forward
     const cutoff = new Map();
     if (pd) for (const r of D.rows) {
-      if (r[1] !== "i" || r[7] !== D.cur || r[11]) continue;
+      if (r[1] !== "i" || r[7] !== D.cur || r[11] || r[15]) continue;
       const d = +String(r[9] || "").slice(8, 10);
       if (d < Math.min(pd, 20) || d > pd) continue;
       const c = cutoff.get(r[0]);
@@ -1012,7 +1016,7 @@
     }
     // only a salary-sized income counts (half the typical largest monthly income), not a refund on the 22nd
     const mx = new Map();
-    for (const r of D.rows) if (r[1] === "i" && r[7] === D.cur && !r[11]) mx.set(r[0], Math.max(mx.get(r[0]) || 0, r[2]));
+    for (const r of D.rows) if (r[1] === "i" && r[7] === D.cur && !r[11] && !r[15]) mx.set(r[0], Math.max(mx.get(r[0]) || 0, r[2]));
     const mxs = [...mx.values()].sort((a, b) => a - b), salRef = mxs.length ? mxs[Math.floor(mxs.length / 2)] : 0;
     const big = (k) => { const c = cutoff.get(k); return c && c.amt >= 0.5 * salRef ? c.day : 0; };
     const cutDay = (k) => { if (!pd) return 99; const d = big(k); return d && d < pd ? d : pd; };
@@ -1031,7 +1035,7 @@
     const cr = debtRows(cur), pr = debtRows(prev), crs = sum(cr.map((r) => r[2])), prs = sum(pr.map((r) => r[2]));
     const debtTo = [...new Set(cr.map((r) => r[6]))].join(", ");
     // saved and invested (e.g. Bitcoin bought): not spending, but the money is gone, so Left over subtracts it
-    const savSum = (k) => sum(D.rows.filter((r) => r[1] === "e" && r[7] === D.cur && !r[11] && isSav(r) && mk(r) === k && (!acc || acc.has(r[8]))).map((r) => r[2]));
+    const savSum = (k) => sum(D.rows.filter((r) => r[7] === D.cur && !r[11] && isSav(r) && mk(r) === k && (!acc || acc.has(r[8]))).map((r) => (r[1] === "e" ? r[2] : -r[2])));
     const svc = savSum(cur), svp = savSum(prev);
     // how far into the month we are (salary day to salary day, or the calendar month)
     const pStart = pd ? new Date(y, m - 1, pd) : new Date(y, m, 1), pEnd = pd ? new Date(y, m, pd) : new Date(y, m + 1, 1);
@@ -2482,6 +2486,10 @@
     D.savDraft = (c.savings_categories || []).filter((x) => x !== "-");
     await loadRows().catch(() => null);
     $("savPick").replaceChildren(msel("Categories", uniq([...optionsFor("category"), ...D.savDraft]), D.savDraft, (v) => (D.savDraft = v), "none"));
+    D.movLoaded = [...(c.moved_accounts || [])].sort(); D.movDraft = [...D.movLoaded];
+    let assets = [];
+    try { assets = (await loadAccounts()).accounts.filter((a) => a.kind === "asset" && a.active).map((a) => a.name); } catch {}
+    $("movPick").replaceChildren(msel("Accounts", uniq([...assets, ...D.movDraft]), D.movDraft, (v) => (D.movDraft = v), "none"));
     D.wdraft = (c.wallets || []).map((w) => ({ ...w, desc: "" }));
     drawWallets();
     // Krak cashback booking
@@ -2578,6 +2586,8 @@
       await put("api/config", { firefly_url: $("ffUrl").value, token: $("ffToken").value, history_start: $("ffHist").value,
         kraken_key: $("krKey").value, kraken_secret: $("krSecret").value, kraken_remove: $("krRemove").checked,
         mempool_url: $("mpUrl").value, savings_categories: D.savDraft || [],
+        // only when changed: until then new Wise, Strike, savings or BTC accounts are picked up by themselves
+        ...(JSON.stringify([...(D.movDraft || [])].sort()) !== JSON.stringify(D.movLoaded || []) ? { moved_accounts: D.movDraft } : {}),
         cashback_book: $("cbOn").checked, cashback_account: $("cbAcc").value, cashback_from: $("cbFrom").value, btc_balance_sync: $("cbBal").checked,
         strike_key: $("stKey").value.trim(), strike_account: $("stAcc").value, strike_remove: D.stRemove, strike_book: $("sbOn").checked, strike_from: $("sbFrom").value,
         binance_key: $("bnKey").value.trim(), binance_secret: $("bnSecret").value.trim(), binance_remove: D.bnRemove, binance_from: $("bnFrom").value, binance_account: $("bnAcc").value, wallets: (D.wdraft || []).map((w) => ({ id: w.id, name: w.name, desc: w.desc, type: w.type })) });
@@ -2627,7 +2637,7 @@
     const tIso = isoD(today), sav = savCats();
     // salary: the biggest regular income – median amount and day of month of the last 3 months
     const since90 = isoD(addDays(today, -90));
-    const inc = rows.filter((r) => r[1] === "i" && r[9] >= isoD(addDays(today, -100)) && r[2] >= 500);
+    const inc = rows.filter((r) => r[1] === "i" && !r[15] && r[9] >= isoD(addDays(today, -100)) && r[2] >= 500);
     const byPayee = {};
     for (const r of inc) (byPayee[r[6] || "?"] = byPayee[r[6] || "?"] || []).push(r);
     const top = Object.entries(byPayee).sort((a, b) => sum(b[1].map((r) => r[2])) - sum(a[1].map((r) => r[2])))[0];
@@ -2784,9 +2794,12 @@
     for (let k = n; k >= 1; k--) { const x = new Date(now.getFullYear(), now.getMonth() - k, 1); months.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`); }
     const inM = new Set(months), R = rows.filter((r) => inM.has(r[0]));
     const agg = (f, key) => { const o = {}; for (const r of R.filter(f)) { const k = key(r); o[k] = (o[k] || 0) + r[2] / n; } return o; };
-    const ins = agg((r) => r[1] === "i" && !r[11], (r) => r[6] || r[3] || "Other income");
+    const ins = agg((r) => r[1] === "i" && !r[11] && !isSav(r), (r) => r[6] || r[3] || "Other income");
     // the middle node is as tall as the bigger side
     const outs = agg((r) => r[1] === "e" && !r[11], (r) => (isSav(r) ? "Saved & invested" : r[3] || "No category"));
+    // money taken back out of savings (e.g. from Wise to your main account) lowers what went in
+    const back = sum(R.filter((r) => r[1] === "i" && !r[11] && isSav(r)).map((r) => r[2])) / n;
+    if (outs["Saved & invested"]) outs["Saved & invested"] = Math.max(0, outs["Saved & invested"] - back);
     const loan = sum(R.filter((r) => r[1] === "e" && r[11]).map((r) => r[2])) / n;
     const top = (o, k, other) => { const e = Object.entries(o).filter(([, x]) => x > 0.5).sort((a, b) => b[1] - a[1]); const t = e.slice(0, k); const rest = sum(e.slice(k).map((x) => x[1])); if (rest > 0.5) t.push([other, rest]); return t; };
     const L = top(ins, 4, "Other income"), Rt = top(outs, 9, "Other");

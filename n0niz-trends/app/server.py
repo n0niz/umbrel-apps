@@ -186,11 +186,40 @@ def history_start(cfg):
     return f"{date.today().year - 5}-01-01"
 
 
+# asset accounts outside your everyday money, picked automatically until you choose them in Settings:
+# a transfer from an everyday account into one of them (Wise, Strike, a savings account, a BTC account)
+# is money gone for "Left over" – shown as saved & invested, not as spending
+MOVED_NAME = re.compile(r"\b(wise|strike|bitpanda|coinbase|binance|bison|relai|21bitcoin|pocket ?bitcoin)\b", re.I)
+
+
+def moved_accounts(cfg, accounts=None):
+    pick = cfg.get("moved_accounts")
+    if isinstance(pick, list):
+        return {str(x) for x in pick if x != "-"}
+    if accounts is None:
+        accounts = fetch_accounts(cfg)
+    return {a["name"] for a in accounts if a.get("kind") == "asset"
+            and (a.get("role") == "savingAsset" or a.get("currency") == "BTC" or MOVED_NAME.search(a.get("name") or ""))}
+
+
+def moved_safe(cfg):
+    try:
+        return moved_accounts(cfg)
+    except Exception:  # noqa: BLE001 - Firefly not reachable: show the saved choice only
+        return {str(x) for x in (cfg.get("moved_accounts") or []) if x != "-"}
+
+
 def fetch_rows(cfg, start, end):
     """Withdrawals and deposits as rows:
-    [month, e|i, amount, category, budget, tags, payee, currency, account, date, description, loan]
-    loan = 1 when the money goes to (or comes from) a liability: a repayment or a payout, not spending."""
+    [month, e|i, amount, category, budget, tags, payee, currency, account, date, description, loan,
+     bill, btc, sort key, moved]
+    loan = 1 when the money goes to (or comes from) a liability: a repayment or a payout, not spending.
+    moved = 1 for a transfer between an everyday account and one of moved_accounts (e.g. to Wise or Strike)."""
     rows, currencies = [], {}
+    try:
+        moved = moved_accounts(cfg)
+    except Exception:  # noqa: BLE001 - without the account list such transfers just stay out, as before
+        moved = set()
     for kind in ("withdrawal", "deposit", "transfer"):
         page = 1
         while True:
@@ -206,6 +235,10 @@ def fetch_rows(cfg, start, end):
                             t = {**t, "type": "withdrawal"}
                         elif st in LIAB_TYPES and dt not in LIAB_TYPES:
                             t = {**t, "type": "deposit"}
+                        elif (t.get("destination_name") or "") in moved and (t.get("source_name") or "") not in moved:
+                            t = {**t, "type": "withdrawal", "_moved": 1}
+                        elif (t.get("source_name") or "") in moved and (t.get("destination_name") or "") not in moved:
+                            t = {**t, "type": "deposit", "_moved": 1}
                         else:
                             continue
                     if t.get("type") not in ("withdrawal", "deposit"):
@@ -245,6 +278,7 @@ def fetch_rows(cfg, start, end):
                         round(btc, 8),
                         # sort key within a day, like Firefly: time of booking, then journal id
                         f'{str(t.get("date") or "")[:19]}#{int(t.get("transaction_journal_id") or 0):010d}',
+                        1 if t.get("_moved") else 0,
                     ])
             if not more_pages(res, page):
                 break
@@ -1492,6 +1526,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"firefly_url": cfg["firefly_url"], "token_set": bool(cfg["token"]),
                                     "wallets": wl, "mempool_url": cfg.get("mempool_url", ""),
                                     "savings_categories": cfg.get("savings_categories") or [],
+                                    "moved_accounts": sorted(moved_safe(cfg)), "moved_auto": not isinstance(cfg.get("moved_accounts"), list),
                                     **{k: cfg.get(k, DEFAULTS[k]) for k in ("cashback_book", "cashback_account", "cashback_from", "btc_balance_sync")},
                                     "cashback_count": len(read_json(CASHBACK_FILE, {})),
                                     "kraken_set": bool(cfg["kraken_key"] and cfg["kraken_secret"]),
@@ -1818,6 +1853,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": f"bad value for {k}"})
                 if k in ("ollama_url", "ollama_model"):
                     llm_cache["t"] = 0
+        if isinstance(body.get("moved_accounts"), list):
+            cfg["moved_accounts"] = [str(x) for x in body["moved_accounts"]] or ["-"]
+            with cache_lock:
+                for k in [k for k in cache if k[0] in ("rows", "news")]:
+                    del cache[k]
         if isinstance(body.get("savings_categories"), list):
             cfg["savings_categories"] = [str(x) for x in body["savings_categories"]] or ["-"]
             with cache_lock:

@@ -35,6 +35,9 @@ _SAV_PAYEE = re.compile(r"\b(kraken|payward|strike|bitpanda|coinbase|binance|bis
 
 
 def is_sav(r, sav):
+    # moved to Wise, Strike, savings … (a transfer out of your everyday accounts)
+    if len(r) > 15 and r[15]:
+        return True
     if r[3] in sav:
         return True
     return r[1] == "e" and not (len(r) > 11 and r[11]) and bool(_SAV_CAT.match(r[3] or "") or _SAV_PAYEE.search(r[6] or ""))
