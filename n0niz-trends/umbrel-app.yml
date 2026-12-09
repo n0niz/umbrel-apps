@@ -4,7 +4,7 @@ name: Spending Trends
 tagline: Editable money home page, StarMoney-style reports and your Kraken Bitcoin stack
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-trends/icon.svg
 category: finance
-version: "2.23.0"
+version: "2.23.1"
 port: 4949
 description: >-
   A reporting app for your Firefly III data. An editable home page with
@@ -26,13 +26,10 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Money moved between your own accounts now counts where it should: a transfer
-  from an everyday account (DKB, Krak …) to Wise, Strike, a savings account or a
-  BTC account lowers "Left over" as saved & invested, and moving it back counts
-  the other way. These transfers, and Bitcoin bought, now also show in Latest
-  transactions and in a month's booking list. Choose the accounts under
-  Settings → Saving, not spending; until then Wise, Strike, exchanges, savings
-  and BTC accounts are picked automatically.
+  Fix: Bitcoin bought on Kraken was counted twice (as euros to Kraken and as
+  coins into Kraken BTC). BTC accounts are no longer picked automatically,
+  transfers between euros and a BTC account are internal, and a transfer with the
+  same day, account and amount as an ordinary booking counts only once.
 dependencies:
   - firefly-iii
 path: ""

@@ -189,6 +189,8 @@ def history_start(cfg):
 # asset accounts outside your everyday money, picked automatically until you choose them in Settings:
 # a transfer from an everyday account into one of them (Wise, Strike, a savings account, a BTC account)
 # is money gone for "Left over" – shown as saved & invested, not as spending
+# BTC accounts are not picked: a buy's euros already leave through an euro booking (to "Kraken", to "Strike EUR" …),
+# the coins arriving in a BTC account are the same money
 MOVED_NAME = re.compile(r"\b(wise|strike|bitpanda|coinbase|binance|bison|relai|21bitcoin|pocket ?bitcoin)\b", re.I)
 
 
@@ -198,8 +200,8 @@ def moved_accounts(cfg, accounts=None):
         return {str(x) for x in pick if x != "-"}
     if accounts is None:
         accounts = fetch_accounts(cfg)
-    return {a["name"] for a in accounts if a.get("kind") == "asset"
-            and (a.get("role") == "savingAsset" or a.get("currency") == "BTC" or MOVED_NAME.search(a.get("name") or ""))}
+    return {a["name"] for a in accounts if a.get("kind") == "asset" and a.get("currency") == "EUR"
+            and (a.get("role") == "savingAsset" or MOVED_NAME.search(a.get("name") or ""))}
 
 
 def moved_safe(cfg):
@@ -217,9 +219,12 @@ def fetch_rows(cfg, start, end):
     moved = 1 for a transfer between an everyday account and one of moved_accounts (e.g. to Wise or Strike)."""
     rows, currencies = [], {}
     try:
-        moved = moved_accounts(cfg)
+        accs = fetch_accounts(cfg)
+        moved = moved_accounts(cfg, accs)
+        # coins: a transfer between euros and a BTC account (a buy, a sale) is internal unless you picked that account
+        coin = {a["name"] for a in accs if a.get("currency") != "EUR"} - moved
     except Exception:  # noqa: BLE001 - without the account list such transfers just stay out, as before
-        moved = set()
+        moved, coin = set(), set()
     for kind in ("withdrawal", "deposit", "transfer"):
         page = 1
         while True:
@@ -235,9 +240,11 @@ def fetch_rows(cfg, start, end):
                             t = {**t, "type": "withdrawal"}
                         elif st in LIAB_TYPES and dt not in LIAB_TYPES:
                             t = {**t, "type": "deposit"}
-                        elif (t.get("destination_name") or "") in moved and (t.get("source_name") or "") not in moved:
+                        elif (sn := t.get("source_name") or "") in coin or (dn := t.get("destination_name") or "") in coin:
+                            continue
+                        elif dn in moved and sn not in moved:
                             t = {**t, "type": "withdrawal", "_moved": 1}
-                        elif (t.get("source_name") or "") in moved and (t.get("destination_name") or "") not in moved:
+                        elif sn in moved and dn not in moved:
                             t = {**t, "type": "deposit", "_moved": 1}
                         else:
                             continue
@@ -283,6 +290,11 @@ def fetch_rows(cfg, start, end):
             if not more_pages(res, page):
                 break
             page += 1
+    # the same money booked twice: a transfer to one of the moved accounts next to a withdrawal (or deposit)
+    # on the same day, account and amount – e.g. a Kraken buy as euros to "Kraken" and as coins into "Kraken BTC".
+    # The ordinary booking stays, the transfer goes.
+    plain = {(r[1], r[9], r[8], r[7], r[2]) for r in rows if not r[15]}
+    rows = [r for r in rows if not (r[15] and (r[1], r[9], r[8], r[7], r[2]) in plain)]
     return {"rows": rows, "currencies": currencies, "start": start, "end": end,
             "fetched": int(time.time())}
 
