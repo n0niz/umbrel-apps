@@ -295,6 +295,27 @@ def fetch_rows(cfg, start, end):
     # The ordinary booking stays, the transfer goes.
     plain = {(r[1], r[9], r[8], r[7], r[2]) for r in rows if not r[15]}
     rows = [r for r in rows if not (r[15] and (r[1], r[9], r[8], r[7], r[2]) in plain)]
+    # money moved into an account and spent from there soon after (Krak Card → Kraken, then "Kraken: crypto
+    # purchase" from Kraken): the spending booking counts, the transfer before it would count it a second time
+    spent = {}
+    for r in rows:
+        if r[1] == "e" and not r[15] and not r[11]:
+            spent.setdefault((r[8], r[7]), []).append(r)
+    def used_soon(m):
+        try:
+            d0 = date.fromisoformat(m[9])
+        except ValueError:
+            return False
+        for r in spent.get((m[6], m[7]), []):
+            try:
+                gap = (date.fromisoformat(r[9]) - d0).days
+            except ValueError:
+                continue
+            if 0 <= gap <= 3 and abs(r[2] - m[2]) <= max(1.0, m[2] * 0.02):
+                spent[(m[6], m[7])].remove(r)  # one spend cancels one transfer
+                return True
+        return False
+    rows = [r for r in rows if not (r[15] and r[1] == "e" and used_soon(r))]
     return {"rows": rows, "currencies": currencies, "start": start, "end": end,
             "fetched": int(time.time())}
 

@@ -4,7 +4,7 @@ name: Spending Trends
 tagline: Editable money home page, StarMoney-style reports and your Kraken Bitcoin stack
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-trends/icon.svg
 category: finance
-version: "2.23.1"
+version: "2.23.2"
 port: 4949
 description: >-
   A reporting app for your Firefly III data. An editable home page with
@@ -26,10 +26,10 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  Fix: Bitcoin bought on Kraken was counted twice (as euros to Kraken and as
-  coins into Kraken BTC). BTC accounts are no longer picked automatically,
-  transfers between euros and a BTC account are internal, and a transfer with the
-  same day, account and amount as an ordinary booking counts only once.
+  Fix: a Kraken buy was counted twice in "invested" – once for moving the euros
+  from Krak Card to Kraken and once for the purchase itself. A transfer that is
+  spent from the receiving account within three days (same amount) no longer
+  counts; the purchase does.
 dependencies:
   - firefly-iii
 path: ""
