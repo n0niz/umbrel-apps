@@ -4,7 +4,7 @@ name: Spending Trends
 tagline: Editable money home page, StarMoney-style reports and your Kraken Bitcoin stack
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-trends/icon.svg
 category: finance
-version: "2.23.3"
+version: "2.24.0"
 port: 4949
 description: >-
   A reporting app for your Firefly III data. An editable home page with
@@ -26,9 +26,11 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  A program error now shows where it happened (the function names and the
-  version), so a screenshot is enough to find it. The bookings load also copes
-  with an empty or unusual answer from the server.
+  Spending Trends can now be installed as an app on your phone: open it over
+  HTTPS (like Vaultwarden) and choose "Install app" (button at the top, or the
+  browser menu). It opens full screen with its own icon and shortcuts to
+  Reports and Bitcoin. Without a connection it says so ("Is Tailscale on?").
+  Nothing is stored on the phone – every number still comes from your Umbrel.
 dependencies:
   - firefly-iii
 path: ""

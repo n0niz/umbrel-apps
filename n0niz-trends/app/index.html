@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1016">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Spending Trends</title>
 <style>
   :root {
@@ -17,6 +20,7 @@
   button, input, select { font: inherit; color: inherit; }
   a { color: var(--accent); text-decoration: none; }
   .wrap { max-width: 1320px; margin: 0 auto; padding: 14px 16px 70px; }
+  @media (display-mode: standalone) { .wrap { padding-top: calc(14px + env(safe-area-inset-top)); padding-bottom: calc(70px + env(safe-area-inset-bottom)); } }
   header.top { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
   .brand { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; min-width: 0; }
   h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; white-space: nowrap; }
@@ -302,6 +306,7 @@
     </div>
     <div class="row">
       <span class="sub" id="status"></span>
+      <button class="btn" id="installApp" title="Install Spending Trends as an app on this device" hidden>Install app</button>
       <button class="btn" id="refresh" title="Fetch fresh data">Refresh</button>
       <button class="btn" id="settingsBtn">Settings</button>
     </div>
@@ -2926,6 +2931,17 @@
 
   loadCfg().then((c) => { if (!c.token_set) openSettings(); }).catch(() => {});
   route();
+})();
+
+// installed as an app (Android "Install app"): needs the HTTPS address, like Vaultwarden
+(() => {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  let ask = null;
+  const b = document.getElementById("installApp");
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); ask = e; b.hidden = false; });
+  window.addEventListener("appinstalled", () => { b.hidden = true; ask = null; });
+  b.addEventListener("click", async () => { if (!ask) return; ask.prompt(); await ask.userChoice.catch(() => {}); ask = null; b.hidden = true; });
 })();
 </script>
 </body>

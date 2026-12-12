@@ -40,6 +40,8 @@ PRICES_FILE = DATA_DIR / "btc_prices.json"
 WALLETS_FILE = DATA_DIR / "wallets.json"
 MEMPOOL_DEFAULTS = [os.environ.get("MEMPOOL_URL", ""), "http://mempool_web_1:3006/api", "http://mempool_api_1:8999/api/v1"]
 PORT = int(os.environ.get("PORT", "8080"))
+STATIC = {"/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript; charset=utf-8",
+          "/icon-192.png": "image/png", "/icon-512.png": "image/png", "/icon-maskable-512.png": "image/png"}
 CACHE_SECONDS = 600
 KRAKEN_API = os.environ.get("KRAKEN_API", "https://api.kraken.com")
 BINANCE_API = os.environ.get("BINANCE_API", "https://api.binance.com")
@@ -1544,6 +1546,11 @@ class Handler(BaseHTTPRequestHandler):
                 ver = ""
             page = (APP_DIR / "index.html").read_text(encoding="utf-8").replace("__APP_VERSION__", ver or "?")
             return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+        if p in STATIC:  # the installable app: manifest, service worker, icons
+            try:
+                return self._send(200, (APP_DIR / p[1:]).read_bytes(), STATIC[p])
+            except OSError:
+                return self._send(404, b"not found", "text/plain")
         if p == "/api/config":
             cfg = load_config()
             wl = []

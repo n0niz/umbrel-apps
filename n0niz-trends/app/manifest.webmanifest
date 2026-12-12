@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Spending Trends",
+  "short_name": "Spending",
+  "description": "Your Firefly III spending, income and Bitcoin at a glance",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1016",
+  "theme_color": "#0d1016",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Reports", "url": "./#reports", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Bitcoin", "url": "./#bitcoin", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}
