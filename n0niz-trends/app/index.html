@@ -478,7 +478,8 @@
   const loadRows = () => once("rows", async () => {
     const d = await api("api/data" + (fresh("rows") ? "?refresh=1" : ""));
     D.rows = d.rows; D.btcEur = d.btc_eur || 0;
-    const curs = Object.entries(d.currencies).sort((a, b) => b[1] - a[1]);
+    D.rows = D.rows || [];
+    const curs = Object.entries(d.currencies || {}).sort((a, b) => b[1] - a[1]);
     D.cur = curs.length ? curs[0][0] : "EUR";
     D.otherCur = curs.slice(1);
     $("status").textContent = `${d.rows.length} transactions · ${new Date(d.fetched * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
@@ -826,9 +827,15 @@
     return t.name + kind + (s.period && t.period ? ` · ${periodText(s)}` : "");
   }
 
+  // where a program error happened (the function names from the stack), so a screenshot says where to look
+  const errWhere = (e) => {
+    const fr = String((e && e.stack) || "").split("\n").map((l) => (l.match(/at (?:async )?([\w$.]+) \(/) || l.match(/^([\w$.]+)@/) || [])[1]).filter(Boolean);
+    return e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError ? fr.slice(0, 3).join(" ← ") : "";
+  };
   function errorHtml(e) {
-    const msg = String(e && e.message || e);
-    return `<div class="notice error">${esc(msg)}${/token|settings/i.test(msg) ? ` <a href="#" data-open-settings>Open settings</a>` : ""}</div>`;
+    const msg = String(e && e.message || e), at = errWhere(e);
+    if (at) console.error(e);
+    return `<div class="notice error">${esc(msg)}${at ? ` <span class="sub">(in ${esc(at)} · v__APP_VERSION__)</span>` : ""}${/token|settings/i.test(msg) ? ` <a href="#" data-open-settings>Open settings</a>` : ""}</div>`;
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest("[data-open-settings]")) { ev.preventDefault(); openSettings(); } });
 
