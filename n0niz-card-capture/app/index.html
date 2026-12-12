@@ -96,6 +96,7 @@
           <button class="btn small" id="reload">Refresh</button>
         </div>
       </div>
+      <div id="fxBanner"></div>
       <div id="events"></div>
     </div>
   </section>
@@ -230,6 +231,12 @@
         <select id="addTpl" style="width:auto"><option value="amex">+ Amex</option><option value="visa">+ DKB Visa</option><option value="krak">+ Krak</option><option value="other">+ Other card</option></select>
         <button type="button" class="btn small" id="addCard">Add card</button>
       </div>
+      <h2 style="margin-top:18px">Paid in another currency</h2>
+      <div class="sub">Abroad (e.g. baht in Thailand) the payment is converted at the day's ECB rate and booked in the card's currency, tagged <b>fx-estimate</b>, with the original amount as foreign amount. Your card's own rate differs by a few cents – the statement has the exact amount.</div>
+      <div class="grid">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fxAuto" style="width:auto"> Convert and book automatically</label>
+        <label>Currency fee of your card (%)<input type="text" inputmode="decimal" id="fxMarkup" placeholder="0 – Krak charges none"></label>
+      </div>
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn primary">Save</button></div>
       <div class="msg" id="saveMsg"></div>
     </form>
@@ -256,6 +263,8 @@
     cfg = await (await fetch("api/config")).json();
     const f = $("form");
     f.elements.firefly_url.value = cfg.firefly_url || "";
+    $("fxAuto").checked = cfg.fx_auto !== false;
+    $("fxMarkup").value = cfg.fx_markup ? String(cfg.fx_markup) : "";
     $("tok").placeholder = cfg.token_set ? "saved – leave empty to keep" : "paste your Firefly token";
     draft = cfg.cards.map((c) => ({ ...c }));
     drawCards();
@@ -330,6 +339,7 @@
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const data = { firefly_url: e.target.elements.firefly_url.value, token: $("tok").value,
+      fx_auto: $("fxAuto").checked, fx_markup: $("fxMarkup").value || "0",
       cards: draft.map(({ id, template, name, account, currency, tag, app, digits, require, ignore }) => ({ id, template, name, account, currency, tag, app, digits, require, ignore })) };
     $("saveMsg").className = "msg"; $("saveMsg").textContent = "Checking…";
     const r = await fetch("api/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -350,13 +360,18 @@
     const booked = evs.filter((e) => e.status === "booked");
     const sumToday = booked.filter((e) => e.received.startsWith(today) && e.parsed.kind === "withdrawal").reduce((a, e) => a + e.parsed.amount, 0);
     $("stats").innerHTML = `<span>Booked <b>${booked.length}</b></span><span>Review <b>${evs.filter((e) => e.status === "review").length}</b></span><span>Today <b>${sumToday.toFixed(2)} €</b></span>`;
+    const waiting = evs.filter((e) => e.status === "review" && e.parsed && !e.parsed.fx && String(e.reason || "").startsWith("paid in"));
+    $("fxBanner").innerHTML = waiting.length ? `<div class="ev" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <span><b>${waiting.length}</b> payment${waiting.length > 1 ? "s" : ""} in another currency waiting (${[...new Set(waiting.map((e) => e.parsed.currency))].join(", ")}).
+      <span class="sub">Converted at each day's ECB rate. Skip this if you already entered them in Firefly by hand.</span></span>
+      <button class="btn primary small" id="fxConvert">Convert &amp; book all</button></div>` : "";
     const list = evs.filter((e) => !f || e.status === f);
     const host = $("events");
     if (!list.length) { host.innerHTML = `<div class="empty">${evs.length ? "Nothing in this filter." : "No notifications received yet. See the Setup guide."}</div>`; return; }
     host.innerHTML = list.map((e) => {
       const p = e.parsed;
       const when = new Date(e.received).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-      const amt = p ? `${p.kind === "deposit" ? "+" : "−"}${p.amount.toFixed(2)} ${esc(p.currency)}` : "";
+      const amt = p ? `${p.kind === "deposit" ? "+" : "−"}${p.amount.toFixed(2)} ${esc(p.currency)}${p.fx ? ` <span class="sub">(${p.fx.amount.toFixed(2)} ${esc(p.fx.currency)})</span>` : ""}` : "";
       const fix = (e.status === "review" || e.status === "error" || e.status === "repeat") ? `
         <div class="fix" data-id="${esc(e.id)}">
           <label>Amount (€)<input type="text" inputmode="decimal" class="fa" value="${p ? p.amount : ""}"></label>
@@ -382,6 +397,15 @@
     b.disabled = true;
     const r = await fetch("api/rebook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) alert((await r.json()).error);
+    loadEvents();
+  });
+  $("fxBanner").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("#fxConvert"); if (!b) return;
+    b.disabled = true; b.textContent = "Converting…";
+    const r = await fetch("api/convert", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const d = await r.json();
+    if (!r.ok) alert(d.error);
+    else alert(`Booked ${d.booked}${d.duplicates ? `, ${d.duplicates} were the same payment seen twice` : ""}${d.failed ? `, ${d.failed} failed (see their note)` : ""}.`);
     loadEvents();
   });
   $("filter").addEventListener("change", loadEvents);

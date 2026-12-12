@@ -11,6 +11,7 @@ Standard library only.
 """
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -28,6 +29,7 @@ APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 CONFIG_FILE = DATA_DIR / "config.json"
 EVENTS_FILE = DATA_DIR / "events.json"
+FX_FILE = DATA_DIR / "fx.json"
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_EVENTS = 1000
 DEDUP_SECONDS = 60          # Android sometimes posts the same notification twice within seconds
@@ -41,6 +43,8 @@ DEFAULTS = {
     "secret": "",
     "require": "",          # optional regex the text must match to be considered
     "ignore": r"declined|abgelehnt|failed|fehlgeschlagen|top.?up|aufgeladen|deposit|einzahlung",
+    "fx_auto": True,        # paid in another currency (baht abroad): convert at the day's rate and book it
+    "fx_markup": 0.0,       # % on top of the reference rate, if your card charges a currency fee
 }
 
 BASE_IGNORE = r"declined|abgelehnt|failed|fehlgeschlagen|verification|bestätigungscode|code:|tan\b|anmeld|login"
@@ -58,6 +62,7 @@ CARD_KEYS = ("name", "account", "currency", "tag", "require", "ignore", "app", "
 MERGE_SECONDS = 2 * 60
 
 lock = threading.Lock()
+fx_lock = threading.Lock()
 
 
 def new_card(template="other", **over):
@@ -220,6 +225,61 @@ def parse(title, text):
 
 
 # --------------------------------------------------------------- Firefly ---
+def _get_json(url):
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "card-capture"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read())
+
+
+def fx_rate(src, dst, day):
+    """How much dst one src was worth on day (YYYY-MM-DD) and where the rate came from.
+    The ECB reference rate (via Frankfurter: the last one published on or before that day), else
+    open.er-api.com's latest rate. Kept in /data, so every payment of a day gets the same rate."""
+    key = f"{day}|{src}|{dst}"
+    with fx_lock:
+        try:
+            cache = json.loads(FX_FILE.read_text())
+        except (OSError, ValueError):
+            cache = {}
+        if key in cache:
+            return cache[key]["rate"], cache[key]["source"]
+    tries = [(f"https://api.frankfurter.dev/v1/{day}?base={src}&symbols={dst}", "ECB", lambda j: j["rates"][dst]),
+             (f"https://api.frankfurter.app/{day}?from={src}&to={dst}", "ECB", lambda j: j["rates"][dst]),
+             (f"https://open.er-api.com/v6/latest/{src}", "open.er-api.com", lambda j: j["rates"][dst])]
+    errs = []
+    for url, source, pick in tries:
+        try:
+            rate = float(pick(_get_json(url)))
+            if rate > 0:
+                break
+        except Exception as e:  # noqa: BLE001 - try the next source
+            errs.append(f"{source}: {e}")
+    else:
+        raise ValueError("no exchange rate (" + "; ".join(errs)[:200] + ")")
+    with fx_lock:
+        try:
+            cache = json.loads(FX_FILE.read_text())
+        except (OSError, ValueError):
+            cache = {}
+        cache[key] = {"rate": rate, "source": source}
+        if len(cache) > 3000:
+            cache = dict(list(cache.items())[-2000:])
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        FX_FILE.write_text(json.dumps(cache))
+    return rate, source
+
+
+def convert(cfg, card, ev):
+    """A payment in another currency than the card's: the card's amount at the day's rate (an estimate –
+    the card's own rate differs by a few cents). The original amount stays in parsed["fx"]."""
+    p = ev["parsed"]
+    day = ev["received"][:10]
+    rate, source = fx_rate(p["currency"], card["currency"], day)
+    rate *= 1 + float(cfg.get("fx_markup") or 0) / 100
+    p["fx"] = {"amount": p["amount"], "currency": p["currency"], "rate": round(rate, 8), "date": day, "source": source}
+    p["amount"], p["currency"] = round(p["amount"] * rate, 2), card["currency"]
+
+
 def ff(cfg, method, path, body=None, params=None):
     url = cfg["firefly_url"].rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, method=method,
@@ -320,19 +380,40 @@ def book(cfg, card, ev):
         "tags": [card["tag"]] if card["tag"] else [], "external_id": "cc-" + ev["id"],
         "notes": f"{ev.get('title', '')}\n{ev.get('text', '')}".strip()[:1000],
     }
+    fx = p.get("fx")
+    if fx:
+        # converted by Card Capture: the original amount as foreign amount, the rate in the note, a tag to find
+        # them (the card statement has the exact amount)
+        base["notes"] = (f"Paid {fx['amount']:.2f} {fx['currency']} ≈ {p['amount']:.2f} {card['currency']} at the "
+                         f"{fx['source']} rate {fx['rate']:.6f} of {fx['date']} (estimate)\n" + base["notes"])[:1000]
+        base["tags"] = base["tags"] + ["fx-estimate"]
+        base.update(foreign_amount=f"{fx['amount']:.2f}", foreign_currency_code=fx["currency"])
     if p["kind"] == "withdrawal":
         base.update(source_name=card["account"], destination_name=name)
     else:
         base.update(source_name=name, destination_name=card["account"])
-    res = ff(cfg, "POST", "/api/v1/transactions",
-             {"error_if_duplicate_hash": True, "apply_rules": True, "fire_webhooks": True, "transactions": [base]})
+    body = {"error_if_duplicate_hash": True, "apply_rules": True, "fire_webhooks": True, "transactions": [base]}
+    try:
+        res = ff(cfg, "POST", "/api/v1/transactions", body)
+    except urllib.error.HTTPError as e:
+        if not fx or e.code != 422:
+            raise
+        err = e.read()
+        txt = err.decode(errors="replace")
+        if "uplicate" in txt or not re.search(r"foreign|currenc", txt, re.I):
+            raise urllib.error.HTTPError(e.url, e.code, e.msg, e.headers, io.BytesIO(err)) from None
+        # that currency is not switched on in Firefly: book without the foreign amount (it stays in the note)
+        base.pop("foreign_amount"); base.pop("foreign_currency_code")
+        res = ff(cfg, "POST", "/api/v1/transactions", body)
     return res.get("data", {}).get("id")
 
 
 def try_book(cfg, card, ev):
     try:
         ev["firefly_id"] = book(cfg, card, ev)
-        ev["status"], ev["reason"] = "booked", ""
+        fx = (ev.get("parsed") or {}).get("fx")
+        ev["status"], ev["reason"] = "booked", (f"converted from {fx['amount']:.2f} {fx['currency']} at the {fx['source']} "
+                                                f"rate of {fx['date']} – an estimate, tagged fx-estimate" if fx else "")
     except urllib.error.HTTPError as e:
         body = e.read().decode(errors="replace")
         if e.code == 422 and re.search(r"valid (source|destination) account", body):
@@ -346,6 +427,46 @@ def try_book(cfg, card, ev):
             ev["status"], ev["reason"] = "error", f"Firefly {e.code}: {body[:300]}"
     except Exception as e:
         ev["status"], ev["reason"] = "error", f"Firefly not reachable: {e}"
+
+
+def waiting_foreign(cfg, events):
+    """Payments still in review only because they were paid in another currency."""
+    out = []
+    for ev in events:
+        p = ev.get("parsed")
+        if ev.get("status") == "review" and p and not p.get("fx") and str(ev.get("reason", "")).startswith("paid in"):
+            if p["currency"] != card_by_id(cfg, ev.get("card", ""))["currency"]:
+                out.append(ev)
+    return out
+
+
+def convert_waiting(cfg, ids=None):
+    """Convert and book the waiting foreign-currency payments, oldest first. The second notification of a
+    payment seen by two apps becomes a duplicate of the first, as when it arrives."""
+    done = failed = dup = 0
+    with lock:
+        events = load_events()
+        for ev in sorted(waiting_foreign(cfg, events), key=lambda e: e["received"]):
+            if ids and ev["id"] not in ids:
+                continue
+            card = card_by_id(cfg, ev.get("card", ""))
+            try:
+                convert(cfg, card, ev)
+            except ValueError as e:
+                ev["reason"] = f"paid in {ev['parsed']['currency']}, enter the {card['currency']} amount (automatic conversion failed: {e})"
+                failed += 1
+                continue
+            if any(o.get("status") == "booked" and same_payment(o, ev) for o in events):
+                ev["status"], ev["reason"] = "duplicate", "same payment as an earlier notification from another app"
+                dup += 1
+                continue
+            try_book(cfg, card, ev)
+            if ev["status"] == "booked":
+                done += 1
+            else:
+                failed += 1
+        save_events(events)
+    return {"booked": done, "duplicates": dup, "failed": failed}
 
 
 # --------------------------------------------------------------- handling ---
@@ -451,8 +572,14 @@ def handle_notification(card, title, text, app=""):
         else:
             try:
                 ev["parsed"] = parse(title, text)
+                fx_err = ""
+                if ev["parsed"]["currency"] != card["currency"] and cfg.get("fx_auto", True):
+                    try:
+                        convert(cfg, card, ev)
+                    except ValueError as e:
+                        fx_err = f" (automatic conversion failed: {e})"
                 if ev["parsed"]["currency"] != card["currency"]:
-                    ev["status"], ev["reason"] = "review", f"paid in {ev['parsed']['currency']}, enter the {card['currency']} amount"
+                    ev["status"], ev["reason"] = "review", f"paid in {ev['parsed']['currency']}, enter the {card['currency']} amount{fx_err}"
                 elif GENERIC_MERCHANT.fullmatch(ev["parsed"].get("merchant", "").strip()):
                     ev["status"], ev["reason"] = "review", (f"no shop in the notification (“{ev['parsed']['merchant']}”) – usually the card bill "
                                                             "being paid from your bank account, which your bank import already has. Ignore it, or book it if it really was a purchase.")
@@ -523,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/config":
             cfg = load_config()
             out = {"firefly_url": cfg["firefly_url"], "token_set": bool(cfg["token"]), "cards": cfg["cards"],
+                   "fx_auto": bool(cfg.get("fx_auto", True)), "fx_markup": float(cfg.get("fx_markup") or 0),
+                   "waiting_foreign": len(waiting_foreign(cfg, load_events())),
                    "templates": {k: {"name": v["name"], "app": v["app"]} for k, v in TEMPLATES.items()}}
             return self._json(200, out)
         if url.path == "/api/events":
@@ -557,6 +686,16 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json(200, {"ok": False, "reason": str(e)})
 
+        if url.path == "/api/convert":
+            cfg = load_config()
+            if not cfg["token"]:
+                return self._json(400, {"error": "Set the Firefly token in Settings first."})
+            try:
+                data = json.loads(self._body() or b"{}")
+            except ValueError:
+                data = {}
+            ids = set(data.get("ids") or []) or None
+            return self._json(200, convert_waiting(cfg, ids))
         if url.path == "/api/rebook":
             data = json.loads(self._body() or b"{}")
             cfg = load_config()
@@ -629,6 +768,13 @@ class Handler(BaseHTTPRequestHandler):
             cfg["firefly_url"] = new_url
         if data.get("token"):
             cfg["token"] = data["token"].strip()
+        if "fx_auto" in data:
+            cfg["fx_auto"] = bool(data["fx_auto"])
+        if "fx_markup" in data:
+            try:
+                cfg["fx_markup"] = max(0.0, min(10.0, float(str(data["fx_markup"]).replace(",", ".") or 0)))
+            except ValueError:
+                return self._json(400, {"error": "Currency fee must be a number (percent)."})
         if isinstance(data.get("cards"), list):
             old = {c["id"]: c for c in cfg["cards"]}
             cards = []

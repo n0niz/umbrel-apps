@@ -4,7 +4,7 @@ name: Card Capture
 tagline: Turn card payment notifications into Firefly III transactions
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-card-capture/icon.svg
 category: finance
-version: "1.3.5"
+version: "1.4.0"
 port: 4950
 description: >-
   Receives card payment notifications forwarded from an Android phone (for
@@ -20,9 +20,12 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  The same payment reported by two apps (e.g. Google Wallet "SumUp *Shop" and the
-  Krak app "SumUp") is booked once, even when the shop names differ. The shop name
-  is kept, the payment-service name dropped.
+  Payments in another currency (baht in Thailand …) are no longer stuck in
+  review: they are converted at the day's ECB rate and booked in the card's
+  currency, with the original amount as foreign amount, the rate in the note and
+  the tag fx-estimate. Payments already waiting can be booked with one button
+  (Activity → "Convert & book all"). Settings → "Paid in another currency" turns
+  it off or adds your card's currency fee.
 dependencies:
   - firefly-iii
 path: ""
