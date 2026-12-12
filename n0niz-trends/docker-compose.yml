@@ -6,6 +6,9 @@ services:
       # The format here is: <app-id>_<docker-service-name>_1
       APP_HOST: n0niz-trends_server_1
       APP_PORT: 8080
+      # the installable app's description and icons: Android fetches them without your login cookie.
+      # Static files only, no data – everything else still needs the Umbrel login.
+      PROXY_AUTH_WHITELIST: "/manifest.webmanifest,/sw.js,/icon-*"
 
   server:
     image: python:3.12-alpine
@@ -52,7 +55,7 @@ services:
         exec python -u /app/server.py
     environment:
       DATA_DIR: /data
-      APP_VERSION: "2.24.0"
+      APP_VERSION: "2.24.1"
       APP_DIR: n0niz-trends
       APP_TAG: trends-v
       FIREFLY_URL: http://firefly-iii_server_1:8080
