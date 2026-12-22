@@ -1,0 +1,29 @@
+version: "3.7"
+services:
+  app_proxy:
+    environment:
+      APP_HOST: n0niz-company-ledger_ledger_1
+      APP_PORT: 8080
+      PROXY_AUTH_ADD: "true"
+  ledger:
+    image: python:3.12-slim-bookworm
+    init: true
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      OMP_THREAD_LIMIT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - "${APP_DATA_DIR}/data:/data"
+      - "${APP_DATA_DIR}/src:/app:ro"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1024m
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if ! command -v tesseract >/dev/null || ! command -v pdftoppm >/dev/null; then
+          (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng poppler-utils tzdata) || echo "OCR unavailable. Retry with a restart."
+        fi
+        exec python -u /app/launch.py

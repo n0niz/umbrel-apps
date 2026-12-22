@@ -1,0 +1,27 @@
+manifestVersion: 1.1
+id: n0niz-company-ledger
+name: Company Ledger
+tagline: Reconcile payments, vouchers and cash in one place
+category: finance
+version: "1.0.0"
+port: 8876
+icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-company-ledger/icon.svg
+description: >-
+  German-language bookkeeping companion with a journal, cash counts, vouchers,
+  OCR review, payroll reconciliation, Excel import and CSV exports.
+  The first launch installs OCR dependencies and may take several minutes.
+  Opening the app requires a separate ledger password. The owner can find it
+  in the app data directory at data/ledger-password.txt. Anyone with this
+  password can access all records including payroll. Keep it private.
+developer: n0niz
+website: https://github.com/n0niz/umbrel-apps
+submitter: n0niz
+submission: https://github.com/n0niz/umbrel-apps
+repo: https://github.com/n0niz/umbrel-apps
+support: https://github.com/n0niz/umbrel-apps/issues
+gallery: []
+releaseNotes: First release with local Excel import, receipt scanning and a separate ledger login.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
