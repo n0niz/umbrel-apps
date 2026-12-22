@@ -20,7 +20,7 @@ services:
       - |
         # text recognition + PDF tools (installed once per container)
         command -v tesseract >/dev/null && command -v pdftotext >/dev/null || apk add --no-cache poppler-utils tesseract-ocr tesseract-ocr-data-deu tesseract-ocr-data-eng imagemagick >/dev/null || echo "could not install OCR tools – will retry on next start"
-        python - <<'PY' || true
+        python - <<'PY' || exit 1
         import io, os, tarfile, urllib.request
         V, APP, DST = os.environ["APP_VERSION"], os.environ["APP_DIR"], "/app"
         try:
@@ -50,11 +50,13 @@ services:
                 if n:
                     open(f"{DST}/VERSION", "w").write(V)
                     print(f"app code updated to {V} ({n} files)", flush=True)
+        if open(f"{DST}/VERSION").read().strip() != V:
+            raise SystemExit("Doc Sorter update incomplete")
         PY
-        exec python -u /app/server.py
+        exec python -u /app/accounts.py
     environment:
       DATA_DIR: /data
-      APP_VERSION: "2.0.1"
+      APP_VERSION: "2.1.0"
       APP_DIR: n0niz-doc-sorter
       APP_TAG: doc-sorter-v
       TZ: Europe/Berlin

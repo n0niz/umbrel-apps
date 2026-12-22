@@ -4,7 +4,7 @@ name: Doc Sorter
 tagline: Your Windows documents – sorted, searchable, no copies
 icon: https://raw.githubusercontent.com/n0niz/umbrel-apps/master/n0niz-doc-sorter/icon.svg
 category: files
-version: "2.0.1"
+version: "2.1.0"
 port: 4951
 description: >-
   Doc Sorter reads a shared folder on your Windows PC, recognises the text (also
@@ -25,9 +25,10 @@ repo: https://github.com/n0niz/umbrel-apps
 support: https://github.com/n0niz/umbrel-apps/issues
 gallery: []
 releaseNotes: >-
-  AI sorting with Gemma 4 runs without its slow "thinking" step (much faster,
-  same result). Rebuilt in 2.0: Doc Sorter reads your shared Windows folder
-  directly, no Paperless, no copies.
+  Set up Owner and Work using the one-time code in the Doc Sorter app logs.
+  Owner retains the existing library. Work starts empty with AI off. Use
+  a separate Windows share and Windows credentials for Work. Close old
+  tabs and clear previously cached previews before sharing the browser.
 dependencies: []
 path: ""
 defaultUsername: ""

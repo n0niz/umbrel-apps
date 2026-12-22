@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Doc Sorter</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#f1f5fa;color:#192c42;display:grid;place-items:center;font:16px/1.5 system-ui}
+main{width:min(92%,410px);background:white;padding:32px;border-radius:20px;box-shadow:0 12px 40px #19345612}
+h1{font-size:26px;margin:0}p{font-size:14px;color:#496077}label{display:block;font-weight:600;font-size:14px;margin:16px 0}
+input,select,button{display:block;width:100%;margin-top:5px;border:1px solid #becad6;border-radius:9px;padding:12px;background:white;color:inherit;font:16px system-ui}
+button{color:white;background:#235cbb;cursor:pointer;border:none;font-weight:600}button:disabled{opacity:.6}
+#msg{color:#a12729;margin-bottom:0} .login .initial,.setup .existing{display:none}
+</style>
+<main class="__MODE__">
+<h1>Doc Sorter</h1>
+<p class="existing">Sign in to your document library.</p>
+<p class="initial">Enter the one-time setup code from the Doc Sorter logs in Umbrel. Owner keeps the current library. Work starts empty. Choose two different passwords, each at least 12 characters long.</p>
+<form method="post">
+<label class="existing">Account<select name="user" autocomplete="username"><option value="owner">Owner</option><option value="work">Work</option></select></label>
+<label class="initial">Setup code<input name="code" autocomplete="off"></label>
+<label><span class="initial">Owner </span>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<label class="initial">Work password<input type="password" name="work" autocomplete="new-password"></label>
+<button><span class="existing">Sign in</span><span class="initial">Set passwords and open Owner</span></button>
+<p id="msg" role="alert"></p>
+</form>
+</main>
+<script>
+const form=document.querySelector("form"), button=document.querySelector("button");
+if(document.querySelector(".setup")){
+  form.elements.password.autocomplete="new-password";
+  form.elements.code.required=form.elements.work.required=true;
+  form.elements.password.minLength=form.elements.work.minLength=12;
+}else{
+  form.elements.code.disabled=form.elements.work.disabled=true;
+}
+form.onsubmit=async e=>{
+  e.preventDefault();
+  button.disabled=true;
+  try{
+    const r=await fetch("login",{method:"POST",headers:{"X-Doc-Sorter":"1","Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+    if(r.ok){form.reset();location.replace("./");return}
+    document.querySelector("#msg").textContent=await r.text()||"Sign-in failed.";
+  }catch{document.querySelector("#msg").textContent="Connection failed. Please retry."}
+  button.disabled=false;
+};
+</script>
+</html>
