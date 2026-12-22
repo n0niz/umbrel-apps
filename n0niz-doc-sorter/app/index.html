@@ -12,6 +12,7 @@
   <div class="logo"><i aria-hidden="true">🗂</i><b>Doc Sorter</b></div>
   <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search everything – words in the text, sender, amount…" aria-label="Search documents" autocomplete="off"></div>
   <button class="pill" id="pill" title="Status – click for settings"><span class="dot">•</span><span class="txt">…</span></button>
+  <button id="leave" title="Sign out of __ACCOUNT__" style="border:0;border-radius:8px;padding:6px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap">__ACCOUNT__ ↗<br>Sign out</button>
   <button class="ibtn" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
 </header>
 <div class="wrap">
@@ -25,12 +26,27 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const KIND = { payment: "pay by", debit: "debit on", objection: "objection by", contract: "contract ends", deadline: "deadline", appointment: "appointment", cancel: "cancel by" };
 let DOCS = [], CATS = [], TAGLIST = [], ST = {}, HITS = null, Q = "";
-let F = (() => { try { return JSON.parse(localStorage.getItem("ds.filter")) || { view: "all" }; } catch (e) { return { view: "all" }; } })();
-let SORT = localStorage.getItem("ds.sort") || "new", MODE = localStorage.getItem("ds.mode") || "grid", LIMIT = 240, SIG = "";
+let F = (() => { try { return JSON.parse(sessionStorage.getItem("ds.__ACCOUNT__.filter")) || { view: "all" }; } catch (e) { return { view: "all" }; } })();
+let SORT = sessionStorage.getItem("ds.__ACCOUNT__.sort") || "new", MODE = sessionStorage.getItem("ds.__ACCOUNT__.mode") || "grid", LIMIT = 240, SIG = "";
 const byId = new Map();
 
+function clearView() {
+  document.body.replaceChildren();
+  for (const k of ["filter","mode","sort"]) sessionStorage.removeItem("ds.__ACCOUNT__."+k);
+}
+window.addEventListener("pagehide", clearView);
+window.addEventListener("pageshow", e => { if(e.persisted) location.replace("../"); });
+$("#leave").onclick = async () => {
+  try {
+    const r = await fetch("../logout", {method:"POST", headers:{"X-Doc-Sorter":"1"}, body:"{}"});
+    if(!r.ok) throw Error();
+    clearView();
+    location.replace("../");
+  } catch { alert("Could not sign out. Please try again."); }
+};
 async function api(url, body, method) {
-  const r = await fetch(url, body === undefined ? {} : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(url, body === undefined ? {} : { method: method || "POST", headers: { "X-Doc-Sorter":"1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401) { clearView(); location.replace("../"); throw Error("Session ended"); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || r.status);
   return d;
@@ -94,7 +110,7 @@ function visible() {
   }
   return L;
 }
-function setF(nf) { F = nf; localStorage.setItem("ds.filter", JSON.stringify(F)); LIMIT = 240; document.body.classList.remove("menu"); render(); window.scrollTo({ top: 0 }); }
+function setF(nf) { F = nf; sessionStorage.setItem("ds.__ACCOUNT__.filter", JSON.stringify(F)); LIMIT = 240; document.body.classList.remove("menu"); render(); window.scrollTo({ top: 0 }); }
 function count(fn) { const m = new Map(); DOCS.forEach((d) => [].concat(fn(d)).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1))); return m; }
 
 // ---------------------------------------------------------------- sidebar
@@ -181,8 +197,8 @@ function renderMain() {
     if (L.length > LIMIT) h += `<button class="btn sec more-btn" id="more">Show more · ${L.length - LIMIT} left</button>`;
   }
   main.innerHTML = h;
-  if ($("#sort")) { $("#sort").value = SORT; $("#sort").onchange = (e) => { SORT = e.target.value; localStorage.setItem("ds.sort", SORT); render(); }; }
-  main.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { MODE = b.dataset.m; localStorage.setItem("ds.mode", MODE); render(); }));
+  if ($("#sort")) { $("#sort").value = SORT; $("#sort").onchange = (e) => { SORT = e.target.value; sessionStorage.setItem("ds.__ACCOUNT__.sort", SORT); render(); }; }
+  main.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { MODE = b.dataset.m; sessionStorage.setItem("ds.__ACCOUNT__.mode", MODE); render(); }));
   main.querySelectorAll("[data-un]").forEach((b) => (b.onclick = () => setF({ ...F, [b.dataset.un]: null })));
   main.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => openDoc(+b.dataset.id)));
   if ($("#more")) $("#more").onclick = () => { LIMIT += 240; render(); };

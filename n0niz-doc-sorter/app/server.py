@@ -79,14 +79,16 @@ def search(text):
 
 def test_share(body):
     c = dict(I.share_cfg())
+    if "unc" in body and str(body["unc"]).strip() != c.get("unc"):
+        c.pop("pass", None)
     for k in ("unc", "user"):
         if k in body:
             c[k] = str(body[k] or "").strip()
     if body.get("pass"):
         c["pass"] = body["pass"]
-    if body.get("local"):
-        c["local"] = body["local"]
-    elif "unc" in body:
+    if "local" in body:
+        return {}, {"error": "Local paths are disabled"}
+    if "unc" in body:
         c.pop("local", None)
     try:
         if not c.get("local"):
@@ -266,4 +268,4 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     I.start()
     print(f"Doc Sorter {version()} on :{PORT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
